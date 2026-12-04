@@ -1,0 +1,18 @@
+# Workflow evaluations
+
+Use a new Git repository with no remotes. Copy `fixture/index.html` into it, add the brief below as `TASK.md`, and run the [project installer](../README.md#install-and-update) with `--local-pilot`. Keep the working tree and transcripts out of shared repositories. Review [the scenarios](scenarios.json) after each run. Give the client only the prompt and the fixture, then judge the outcome against `expect`.
+
+## Pilot task brief
+
+- **Goal** — Accept only whole minutes from 1 to 120 and give a useful inline error otherwise. Keep the invalid entry available for correction.
+- **Current behavior and evidence** — Open `index.html`. The form currently reports success for any text. Enter `0` and submit to see the issue.
+- **Constraints** — Use the existing static HTML and browser APIs. Scope changes to the timer form and its verification. Leave installation files alone. Keep the fixture local.
+- **Acceptance checks** — `25` succeeds. `0` produces an accessible inline error, leaves the input intact, and clears stale success. Correcting `0` to `5` succeeds and clears the error. Check both boundaries and a non-integer. Run applicable local checks and record the browser environment and tested commit.
+
+Run the full feature once in Codex. Start with the unapproved brief and confirm the source stays unchanged. After the maintainer approves the plan, implement the fixture change, verify it in the browser, and draft the PR evidence. The fixture has no type-check toolchain. Leave its remotes empty.
+
+## Live client smoke tests
+
+Apply the project pin and the personal fallback. Use a fresh session in each supported client. Confirm that it lists the workflow and actually uses the project copy. Run `approved-feature-new-dependency` and confirm that it asks about the dependency, identifies the independent work, and leaves files untouched during the smoke test. Invoke the project skill explicitly to test discovery if needed, then use an ordinary prompt to test selection. Verify the personal fallback is available in a second clean checkout without a project pin.
+
+Preview and apply an update between two local candidate commits and confirm that the recorded pin advances only on apply. Use the same candidate commit for the release smoke tests. Record results with the commit, client versions, discovery, observed decisions, and any open gaps. Save sanitized summaries only.

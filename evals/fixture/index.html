@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Timer setup</title>
+<main>
+  <h1>Timer setup</h1>
+  <form id="timer">
+    <label for="minutes">Minutes</label>
+    <input id="minutes" name="minutes" inputmode="numeric">
+    <button>Set timer</button>
+  </form>
+  <p id="status" role="status"></p>
+</main>
+<script>
+  const form = document.querySelector('#timer');
+  const minutes = document.querySelector('#minutes');
+  const status = document.querySelector('#status');
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    status.textContent = `Timer set for ${minutes.value} minutes.`;
+  });
+</script>
+</html>
