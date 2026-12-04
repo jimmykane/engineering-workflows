@@ -127,6 +127,7 @@ test('project CLI confines distribution to private GitHub remotes or the explici
   const mockBin = join(directory, 'bin');
   mkdirSync(mockBin);
   writeFileSync(join(mockBin, 'gh'), `#!/bin/sh
+[ "$3" = --hostname ] && [ "$4" = github.com ] || exit 1
 case "$2" in
   repos/test/private) printf 'Test/Private\tprivate\n' ;;
   repos/test/public) printf 'Test/Public\tpublic\n' ;;

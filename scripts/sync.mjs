@@ -76,7 +76,7 @@ function verifyProject(root, localPilot) {
   for (const repo of repos) {
     let status;
     try {
-      status = execFileSync('gh', ['api', `repos/${repo}`, '--jq', '[.full_name, .visibility] | @tsv'], {
+      status = execFileSync('gh', ['api', `repos/${repo}`, '--hostname', 'github.com', '--jq', '[.full_name, .visibility] | @tsv'], {
         stdio: ['ignore', 'pipe', 'pipe'], timeout: 15_000,
       }).toString().trim().toLowerCase();
     } catch {
