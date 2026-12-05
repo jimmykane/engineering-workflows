@@ -12,16 +12,17 @@ Use Node.js 22 and Git. A personal install adds `engineering-feature-delivery` t
 
 Paste this into Codex, Claude Code, or Antigravity.
 
-> Install Engineering Workflows for my current client from `https://github.com/jimmykane/engineering-workflows`. Check out the exact `v0.2.0` release tag in a separate directory. Run its `scripts/sync.mjs` with Node.js 22 in `personal` mode, passing the release commit as `--ref`. Preview first, apply if there are no conflicts, and verify the lockfile pin.
+> Install Engineering Workflows for my current client from `https://github.com/jimmykane/engineering-workflows`. Use the release tag I specify, or find the tag at `https://github.com/jimmykane/engineering-workflows/releases/latest`. Check out that exact tag in a separate directory. Run its `scripts/sync.mjs` with Node.js 22 in `personal` mode, passing the release commit as `--ref`. Preview first, apply if there are no conflicts, and verify the lockfile pin.
 
 ### Run the installer yourself
 
-From the folder where you keep source checkouts, preview a personal install. Replace `codex` with `claude` or `antigravity` if needed.
+Copy the tag from the [latest published release](https://github.com/jimmykane/engineering-workflows/releases/latest) or choose an earlier release. Set `workflow_tag` to that tag and run this from the folder where you keep source checkouts. Replace `codex` with `claude` or `antigravity` if needed.
 
 ```bash
+workflow_tag="<release-tag>"
 git clone --no-checkout https://github.com/jimmykane/engineering-workflows.git &&
-  git -C engineering-workflows checkout --detach refs/tags/v0.2.0 &&
-  node engineering-workflows/scripts/sync.mjs personal --client codex --ref v0.2.0
+  git -C engineering-workflows checkout --detach "refs/tags/$workflow_tag" &&
+  node engineering-workflows/scripts/sync.mjs personal --client codex --ref "$workflow_tag"
 ```
 
 Review the preview, then rerun the `node` command with `--apply` and open a fresh client session. In a project with a pin, use its `feature-delivery` skill. [Codex discovery](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) · [Claude Code discovery](https://code.claude.com/docs/en/skills) · [Antigravity discovery](https://antigravity.google/docs/skills)
@@ -31,11 +32,11 @@ Review the preview, then rerun the `node` command with `--apply` and open a fres
 
 ### Use an existing source checkout
 
-Set `workflows_repo` to the full path of a trusted Engineering Workflows checkout. These commands open the selected release in a temporary worktree for project installs and updates.
+Set `workflows_repo` to the full path of a trusted Engineering Workflows checkout and `workflow_tag` to the release you chose. These commands open the selected release in a temporary worktree for project installs and updates.
 
 ```bash
 workflows_repo="/path/to/engineering-workflows"
-workflow_tag="v0.2.0"
+workflow_tag="<release-tag>"
 git -C "$workflows_repo" fetch origin tag "$workflow_tag" &&
   workflow_commit="$(git -C "$workflows_repo" rev-parse --verify "refs/tags/${workflow_tag}^{commit}")" &&
   workflow_checkout="$(mktemp -d)" &&
