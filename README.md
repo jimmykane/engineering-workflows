@@ -46,8 +46,6 @@ Project mode writes copies of the same skill for all three clients. Commit the `
 
 The `personal` command installs the shared `engineering-feature-delivery` skill in your Codex, Claude Code, or Antigravity profile. Use it for public repositories and projects without a pin. In an adopted project, use its pinned `feature-delivery` skill. Open a fresh client session after setup. [Codex discovery](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) · [Claude Code discovery](https://code.claude.com/docs/en/skills) · [Antigravity discovery](https://antigravity.google/docs/skills)
 
-If you installed `personal-feature-delivery` with the original v0.1.0 installer, update your Engineering Workflows checkout and rerun the `personal` command for that client. The preview shows the name change. Applying it retires the old managed copy after checking for local edits. Update any prompts that name the old skill to use `engineering-feature-delivery`.
-
 To update, rerun with the new tag or full commit, preview first, then apply and review the diff. The installer reads versioned files at the selected revision and stops on managed-file conflicts. Restore the last reviewed copies or move conflicting, unmanaged files before retrying. Starter files belong to the adopter after installation. Review the release notes for changes to starters and merge applicable changes manually. The installer writes locally, and the project owner decides when to commit or push.
 
 Project mode requires private GitHub remotes. A throwaway Git checkout with zero remotes can opt in using `--local-pilot`. Keep pilot checkouts local.

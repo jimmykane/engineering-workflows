@@ -16,7 +16,6 @@ const projectSkill = '.agents/skills/feature-delivery/SKILL.md';
 const claudeSkill = '.claude/skills/feature-delivery/SKILL.md';
 const projectLock = '.agents/engineering-workflows.lock.json';
 const userSkillName = 'engineering-feature-delivery';
-const previousUserSkillName = 'personal-feature-delivery';
 const clientSkillRoots = {
   codex: '.agents/skills',
   claude: '.claude/skills',
@@ -128,25 +127,7 @@ function userSkill(body) {
     .replace('# Feature delivery\n', '# Feature delivery\n\nCheck for a project feature-delivery pin before using this shared workflow. If present, use the project copy and its local rules for this task.\n'));
 }
 
-function previousUserInstall(root, dir) {
-  const skillPath = `${dir}/SKILL.md`;
-  const lockPath = `${dir}/engineering-workflows.lock.json`;
-  const currentSkill = fileAt(root, skillPath);
-  const currentLock = fileAt(root, lockPath);
-  if (currentSkill === undefined && currentLock === undefined) return undefined;
-
-  const previous = manifest(currentLock, [skillPath]);
-  if (!previous || currentSkill === undefined || sha(currentSkill) !== previous.files[skillPath]) {
-    throw new Error(`Installation conflicts at ${dir}. Review and restore the managed files before retrying.`);
-  }
-  return {
-    commit: previous.commit,
-    lockPath,
-    removals: [{ path: skillPath, current: currentSkill }, { path: lockPath, current: currentLock }],
-  };
-}
-
-function prepare({ root, repo, commit, userDir, previousUserDir, localPilot }) {
+function prepare({ root, repo, commit, userDir, localPilot }) {
   const readSource = path => git(repo, 'cat-file', 'blob', `${commit}:${path}`);
   const skill = readSource(skillSource);
   const managed = userDir
@@ -184,17 +165,12 @@ function prepare({ root, repo, commit, userDir, previousUserDir, localPilot }) {
   }
   const nextLock = Buffer.from(`${JSON.stringify({ source: sourceId, commit, files }, null, 2)}\n`);
   if (!beforeLock?.equals(nextLock)) changes.push({ path: lockPath, current: beforeLock, content: nextLock });
-  const legacy = previousUserDir && previousUserInstall(root, previousUserDir);
-  if (legacy) changes.push(...legacy.removals);
-  const from = previous?.commit ?? legacy?.commit ?? 'uninstalled';
+  const from = previous?.commit ?? 'uninstalled';
   messages.unshift(`${from} -> ${commit}${localPilot ? ' (disposable local pilot)' : ''}`);
   if (conflicts.length) throw new Error(`Installation conflicts at ${conflicts.join(', ')}. Restore or move these files before retrying.`);
-  for (const { path, current, content } of changes) {
-    const action = content === undefined ? 'Remove' : current === undefined ? 'Add' : 'Update';
-    messages.push(`${action} ${path}`);
-  }
+  for (const { path, current } of changes) messages.push(`${current === undefined ? 'Add' : 'Update'} ${path}`);
   if (!changes.length) messages.push('Already up to date.');
-  return { lockPath, legacyLockPath: legacy?.lockPath, changes, messages };
+  return { lockPath, changes, messages };
 }
 
 function writeChanges(root, changes) {
@@ -203,29 +179,24 @@ function writeChanges(root, changes) {
   try {
     for (const change of changes) {
       const destination = join(root, change.path);
-      if (change.content === undefined) {
-        staged.push({ ...change, destination });
-        continue;
-      }
       mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
       const temporary = join(dirname(destination), `.engineering-workflows-${randomUUID()}.tmp`);
       staged.push({ ...change, destination, temporary });
       writeFileSync(temporary, change.content, { flag: 'wx', mode: 0o600 });
     }
     for (const entry of staged) {
-      if (entry.temporary) renameSync(entry.temporary, entry.destination);
-      else unlinkSync(entry.destination);
+      renameSync(entry.temporary, entry.destination);
       installed.push(entry);
     }
   } catch (error) {
     for (const entry of installed.reverse()) {
       if (entry.current === undefined) unlinkSync(entry.destination);
-      else writeFileSync(entry.destination, entry.current, { mode: 0o600 });
+      else writeFileSync(entry.destination, entry.current);
     }
     throw error;
   } finally {
     for (const { temporary } of staged) {
-      if (temporary && lstatSync(temporary, { throwIfNoEntry: false })) unlinkSync(temporary);
+      if (lstatSync(temporary, { throwIfNoEntry: false })) unlinkSync(temporary);
     }
   }
 }
@@ -235,34 +206,26 @@ export function syncWorkflow({ mode, ref, target, client, apply, localPilot }, {
     throw new Error(usage);
   }
   const userDir = mode === 'personal' ? `${clientSkillRoots[client]}/${userSkillName}` : undefined;
-  const previousUserDir = userDir && `${clientSkillRoots[client]}/${previousUserSkillName}`;
   const root = realpathSync(userDir ? profile : target);
   if (!userDir) verifyProject(root, localPilot);
-  const config = { root, repo, commit: commitFor(repo, ref), userDir, previousUserDir, localPilot };
+  const config = { root, repo, commit: commitFor(repo, ref), userDir, localPilot };
   const preview = prepare(config);
   if (!apply || !preview.changes.length) return preview.messages;
 
-  const mutexes = [];
+  const mutex = join(root, `${preview.lockPath}.installing`);
+  mkdirSync(dirname(mutex), { recursive: true, mode: 0o700 });
   try {
-    for (const path of [preview.lockPath, preview.legacyLockPath].filter(Boolean)) {
-      const mutex = join(root, `${path}.installing`);
-      mkdirSync(dirname(mutex), { recursive: true, mode: 0o700 });
-      try {
-        mkdirSync(mutex, { mode: 0o700 });
-      } catch (error) {
-        if (error.code !== 'EEXIST') throw error;
-        throw new Error('Another install is active or was interrupted. Inspect the installation before removing its .installing directory.');
-      }
-      mutexes.push(mutex);
-    }
+    mkdirSync(mutex, { mode: 0o700 });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error('Another install is active or was interrupted. Inspect the installation before removing its .installing directory.');
+  }
+  try {
     const prepared = prepare(config);
-    if (prepared.legacyLockPath && prepared.legacyLockPath !== preview.legacyLockPath) {
-      throw new Error('A previous user install appeared during setup. Run the preview and apply again.');
-    }
     writeChanges(root, prepared.changes);
     return [...prepared.messages, 'Applied. Review any project changes with git diff and git status.'];
   } finally {
-    for (const mutex of mutexes.reverse()) rmdirSync(mutex);
+    rmdirSync(mutex);
   }
 }
 
