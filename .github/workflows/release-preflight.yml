@@ -1,0 +1,46 @@
+name: Release preflight
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Planned release tag, such as v0.3.0
+        required: true
+        type: string
+      previous_tag:
+        description: Previous release tag to upgrade from and roll back to
+        required: true
+        type: string
+      candidate_sha:
+        description: Full candidate commit SHA (defaults to the selected ref's commit)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Verify the candidate and draft release notes
+        shell: bash
+        env:
+          PREFLIGHT_RELEASE_TAG: ${{ inputs.release_tag }}
+          PREFLIGHT_PREVIOUS_TAG: ${{ inputs.previous_tag }}
+          PREFLIGHT_CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
+        run: |
+          notes="$(node scripts/release-preflight.mjs \
+            --release-tag "$PREFLIGHT_RELEASE_TAG" \
+            --previous-tag "$PREFLIGHT_PREVIOUS_TAG" \
+            --candidate "$PREFLIGHT_CANDIDATE_SHA")"
+          printf '## Draft release notes\n\n```markdown\n%s\n```\n' "$notes" >> "$GITHUB_STEP_SUMMARY"

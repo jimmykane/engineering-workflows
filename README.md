@@ -110,4 +110,8 @@ Verify that the project lockfile records `rollback_commit`. Review the changes t
 
 When a project exposes a general workflow problem, capture a sanitized example, add a scenario that reproduces it, and propose the fix here. Keep individual project rules in their own repositories. Review the patch and run `node --test`. For changes to workflow behavior or discovery, rerun the affected [live checks](evals/README.md).
 
+**Release preflight** runs automatically on each push to `main`. It tests the pushed commit and uses the highest stable version tag (`vMAJOR.MINOR.PATCH`) in its history that points to an earlier commit. The workflow runs the candidate's test suite and exercises clean installs, project upgrade, and rollback in disposable directories. On success, copy the draft Markdown from the run summary and add the release version and live pilot results before tagging.
+
+For a manual run, open **Actions → Release preflight → Run workflow** and enter the planned and previous release tags. Enter the full candidate commit SHA to test a specific revision, or leave it blank to test the commit selected for the run.
+
 Before tagging a release, verify central CI and the disposable pilot on the candidate commit. The pilot requires one complete Codex feature and a live smoke check for each of Codex, Claude Code, and Antigravity. Record the commit, client versions, results, changes, and any adopter steps in the release notes. Tag the reviewed commit only once the gates pass. Pin updates go through each adopter's normal review.
