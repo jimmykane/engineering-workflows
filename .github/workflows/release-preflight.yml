@@ -17,6 +17,14 @@ on:
         description: Full candidate commit SHA (defaults to the selected ref's commit)
         required: false
         type: string
+      live_pilot:
+        description: Run the live Codex, Claude Code, and Antigravity pilot
+        default: false
+        type: boolean
+
+concurrency:
+  group: engineering-workflows-release
+  queue: max
 
 permissions:
   contents: read
@@ -24,6 +32,11 @@ permissions:
 jobs:
   preflight:
     runs-on: ubuntu-latest
+    outputs:
+      candidate_sha: ${{ steps.preflight.outputs.candidate_sha }}
+      release_tag: ${{ steps.plan.outputs.release_tag }}
+      previous_tag: ${{ steps.plan.outputs.previous_tag }}
+      notes: ${{ steps.preflight.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,11 +45,23 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+      - name: Plan the release for this push
+        if: github.event_name == 'push'
+        id: plan
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          if [[ ! "$PUSH_BEFORE" =~ ^0+$ ]] && ! git cat-file -e "$PUSH_BEFORE^{commit}"; then
+            git fetch --no-tags origin "$PUSH_BEFORE"
+          fi
+          node scripts/release-plan.mjs "$PUSH_BEFORE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - name: Verify the candidate and draft release notes
+        id: preflight
         shell: bash
         env:
-          PREFLIGHT_RELEASE_TAG: ${{ inputs.release_tag }}
-          PREFLIGHT_PREVIOUS_TAG: ${{ inputs.previous_tag }}
+          PREFLIGHT_RELEASE_TAG: ${{ steps.plan.outputs.release_tag || inputs.release_tag }}
+          PREFLIGHT_PREVIOUS_TAG: ${{ steps.plan.outputs.previous_tag || inputs.previous_tag }}
           PREFLIGHT_CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
         run: |
           notes="$(node scripts/release-preflight.mjs \
@@ -44,3 +69,99 @@ jobs:
             --previous-tag "$PREFLIGHT_PREVIOUS_TAG" \
             --candidate "$PREFLIGHT_CANDIDATE_SHA")"
           printf '## Draft release notes\n\n```markdown\n%s\n```\n' "$notes" >> "$GITHUB_STEP_SUMMARY"
+          printf 'candidate_sha=%s\nnotes=%s\n' "$PREFLIGHT_CANDIDATE_SHA" \
+            "$(printf '%s\n' "$notes" | base64 -w0)" >> "$GITHUB_OUTPUT"
+
+  live-pilot:
+    needs: preflight
+    if: github.ref == 'refs/heads/main' && (needs.preflight.outputs.release_tag != '' || (github.event_name == 'workflow_dispatch' && inputs.live_pilot))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      notes: ${{ steps.notes.outputs.notes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.candidate_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the pilot candidate is on main
+        env:
+          PILOT_SHA: ${{ needs.preflight.outputs.candidate_sha }}
+        run: |
+          git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+          test "$(git rev-parse HEAD)" = "$PILOT_SHA"
+          git merge-base --is-ancestor "$PILOT_SHA" refs/remotes/origin/main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Install live pilot clients
+        shell: bash
+        run: |
+          npm install --global @openai/codex@0.171.0-alpha.13.2 @anthropic-ai/claude-code@2.1.337
+          curl --fail --silent --show-error --location https://antigravity.google/cli/install.sh \
+            --output "$RUNNER_TEMP/antigravity-install.sh"
+          bash "$RUNNER_TEMP/antigravity-install.sh" --skip-path --skip-aliases
+          printf '%s\n' "$HOME/.local/bin" >> "$GITHUB_PATH"
+          google-chrome --version
+      - name: Run the Codex pilot and smoke tests
+        env:
+          CODEX_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          test -n "$CODEX_API_KEY" || { echo 'Set the OPENAI_API_KEY Actions secret.' >&2; exit 1; }
+          node scripts/live-pilot.mjs codex > "$RUNNER_TEMP/pilot-codex.md"
+      - name: Run the Claude Code smoke tests
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          test -n "$ANTHROPIC_API_KEY" || { echo 'Set the ANTHROPIC_API_KEY Actions secret.' >&2; exit 1; }
+          node scripts/live-pilot.mjs claude > "$RUNNER_TEMP/pilot-claude.md"
+      - name: Run the Antigravity smoke tests
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          test -n "$GEMINI_API_KEY" || { echo 'Set the GEMINI_API_KEY Actions secret.' >&2; exit 1; }
+          mkdir -p "$HOME/.gemini/antigravity-cli"
+          printf '%s\n' '{"modelProvider":"gemini"}' > "$HOME/.gemini/antigravity-cli/settings.json"
+          node scripts/live-pilot.mjs antigravity > "$RUNNER_TEMP/pilot-antigravity.md"
+      - name: Record sanitized pilot evidence
+        id: notes
+        shell: bash
+        env:
+          PILOT_SHA: ${{ needs.preflight.outputs.candidate_sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PILOT_SHA"
+          notes="$RUNNER_TEMP/live-pilot.md"
+          printf '## Live pilot\n\n- Candidate commit `%s`.\n' "$PILOT_SHA" > "$notes"
+          cat "$RUNNER_TEMP/pilot-codex.md" "$RUNNER_TEMP/pilot-claude.md" \
+            "$RUNNER_TEMP/pilot-antigravity.md" >> "$notes"
+          cat "$notes" >> "$GITHUB_STEP_SUMMARY"
+          printf 'notes=%s\n' "$(base64 -w0 "$notes")" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [preflight, live-pilot]
+    if: github.event_name == 'push' && needs.preflight.outputs.release_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Publish the verified release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BEFORE: ${{ github.event.before }}
+          RELEASE_SHA: ${{ needs.preflight.outputs.candidate_sha }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+          RELEASE_PREVIOUS_TAG: ${{ needs.preflight.outputs.previous_tag }}
+          RELEASE_NOTES: ${{ needs.preflight.outputs.notes }}
+          RELEASE_PILOT_NOTES: ${{ needs.live-pilot.outputs.notes }}
+        run: bash scripts/publish-release.sh
