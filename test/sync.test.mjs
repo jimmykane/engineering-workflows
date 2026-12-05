@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
@@ -15,6 +16,7 @@ const repo = join(fixtures, 'source');
 const skill = 'skills/feature-delivery/SKILL.md';
 const agentCopy = '.agents/skills/feature-delivery/SKILL.md';
 const claudeCopy = '.claude/skills/feature-delivery/SKILL.md';
+const projectLicenses = [agentCopy, claudeCopy].map(path => `${dirname(path)}/LICENSE`);
 const lock = '.agents/engineering-workflows.lock.json';
 const templates = ['templates/AGENTS.md', 'templates/pull_request_template.md'];
 
@@ -46,9 +48,14 @@ for (const path of ['scripts/sync.mjs', skill, ...templates]) {
 const original = readFileSync(join(repo, skill), 'utf8');
 const first = commit(repo, 'First workflow');
 git(repo, '-c', 'tag.gpgSign=false', 'tag', 'v0.1.0', first);
-writeFileSync(join(repo, skill), `${original}\nA fixture-only update.\n`);
+const updated = `${original}\nA fixture-only update.\n`;
+writeFileSync(join(repo, skill), updated);
+copyFileSync(join(root, 'LICENSE'), join(repo, 'LICENSE'));
+const license = readFileSync(join(repo, 'LICENSE'), 'utf8');
+const licenseHash = createHash('sha256').update(license).digest('hex');
 const second = commit(repo, 'Updated workflow');
 writeFileSync(join(repo, skill), 'Uncommitted source content.\n');
+writeFileSync(join(repo, 'LICENSE'), 'Uncommitted license content.\n');
 
 function target(t) {
   return init(join(fixtures, t.name.replace(/\W+/g, '-')));
@@ -62,21 +69,27 @@ function read(directory, path) {
   return readFileSync(join(directory, path), 'utf8');
 }
 
-test('previews, pins tracked blobs for every client, and reapplies without writing', t => {
+test('previews, pins tracked skill and license copies, and reapplies without writing', t => {
   const directory = target(t);
-  assert.match(install(directory).join('\n'), new RegExp(first));
+  const options = { ref: second };
+  assert.match(install(directory, options).join('\n'), new RegExp(second));
   assert.equal(existsSync(join(directory, '.agents')), false);
 
-  install(directory, { apply: true });
-  assert.equal(read(directory, agentCopy), original);
-  assert.equal(read(directory, claudeCopy), original);
+  install(directory, { ...options, apply: true });
+  assert.equal(read(directory, agentCopy), updated);
+  assert.equal(read(directory, claudeCopy), updated);
   assert.equal(read(directory, 'CLAUDE.md'), '@AGENTS.md\n');
   assert.ok(existsSync(join(directory, '.github/pull_request_template.md')));
   assert.match(read(directory, 'AGENTS.md'), /\.agents\/skills\/feature-delivery\/SKILL\.md/);
-  assert.equal(JSON.parse(read(directory, lock)).commit, first);
+  const pin = JSON.parse(read(directory, lock));
+  assert.equal(pin.commit, second);
+  for (const path of projectLicenses) {
+    assert.equal(read(directory, path), license);
+    assert.equal(pin.files[path], licenseHash);
+  }
   commit(directory, 'Pin workflow');
 
-  assert.match(install(directory, { apply: true }).join('\n'), /Already up to date/);
+  assert.match(install(directory, { ...options, apply: true }).join('\n'), /Already up to date/);
   assert.equal(git(directory, 'status', '--porcelain'), '');
   assert.throws(() => install(directory, { ref: 'main' }), /unavailable/);
 });
@@ -90,15 +103,57 @@ test('updates only on apply and keeps project-owned instructions and templates',
   }
   const initial = install(directory, { apply: true }).join('\n');
   assert.match(initial, /Review existing CLAUDE\.md.*\n@AGENTS\.md/);
-  assert.match(install(directory, { ref: second }).join('\n'), /Update .agents\/engineering-workflows.lock.json/);
+  const preview = install(directory, { ref: second }).join('\n');
+  assert.match(preview, /Update .agents\/engineering-workflows.lock.json/);
   assert.equal(JSON.parse(read(directory, lock)).commit, first);
   assert.equal(read(directory, claudeCopy), original);
+  for (const path of projectLicenses) {
+    assert.ok(preview.includes(`Add ${path}`));
+    assert.equal(existsSync(join(directory, path)), false);
+  }
 
   install(directory, { ref: second, apply: true });
   assert.equal(JSON.parse(read(directory, lock)).commit, second);
   assert.match(read(directory, agentCopy), /A fixture-only update/);
   assert.equal(read(directory, agentCopy), read(directory, claudeCopy));
+  for (const path of projectLicenses) assert.equal(read(directory, path), license);
   for (const path of localFiles) assert.equal(read(directory, path), 'Existing project guidance.\n');
+});
+
+test('preserves a local license when an upgrade would claim its path', t => {
+  const directory = target(t);
+  install(directory, { apply: true });
+  const [existingLicense, otherLicense] = projectLicenses;
+  writeFileSync(join(directory, existingLicense), 'Local license.\n');
+
+  assert.throws(() => install(directory, { ref: second, apply: true }), /Installation conflicts at .*\/LICENSE/);
+  assert.equal(read(directory, existingLicense), 'Local license.\n');
+  assert.equal(existsSync(join(directory, otherLicense)), false);
+  assert.equal(read(directory, agentCopy), original);
+  assert.equal(JSON.parse(read(directory, lock)).commit, first);
+});
+
+test('removes only unmodified, managed license copies when moving to an older pin', t => {
+  const directory = target(t);
+  install(directory, { ref: second, apply: true });
+  const [firstLicense] = projectLicenses;
+  writeFileSync(join(directory, firstLicense), 'Local license edit.\n');
+  assert.throws(() => install(directory, { apply: true }), /Installation conflicts at .*\/LICENSE/);
+  assert.equal(read(directory, firstLicense), 'Local license edit.\n');
+  assert.equal(JSON.parse(read(directory, lock)).commit, second);
+
+  writeFileSync(join(directory, firstLicense), license);
+  const preview = install(directory).join('\n');
+  for (const path of projectLicenses) {
+    assert.ok(preview.includes(`Remove ${path}`));
+    assert.equal(read(directory, path), license);
+  }
+
+  install(directory, { apply: true });
+  const pin = JSON.parse(read(directory, lock));
+  assert.equal(pin.commit, first);
+  assert.deepEqual(Object.keys(pin.files), [agentCopy, claudeCopy]);
+  for (const path of projectLicenses) assert.equal(existsSync(join(directory, path)), false);
 });
 
 test('refuses conflicts before updating any managed file', t => {
@@ -167,5 +222,12 @@ test('installs the shared engineering skill in all three profile layouts', t => 
     assert.match(read(dir, 'SKILL.md'), /^name: engineering-feature-delivery$/m);
     assert.match(read(dir, 'SKILL.md'), /use the project copy/);
     assert.equal(JSON.parse(read(dir, 'engineering-workflows.lock.json')).commit, first);
+    assert.equal(existsSync(join(dir, 'LICENSE')), false);
+
+    syncWorkflow({ ...options, ref: second, apply: true }, { profile, repo });
+    const pin = JSON.parse(read(dir, 'engineering-workflows.lock.json'));
+    assert.equal(pin.commit, second);
+    assert.equal(read(dir, 'LICENSE'), license);
+    assert.equal(pin.files[`${destination}/engineering-feature-delivery/LICENSE`], licenseHash);
   }
 });

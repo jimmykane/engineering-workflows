@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
 const sourceId = 'jimmykane/engineering-workflows';
 const skillSource = 'skills/feature-delivery/SKILL.md';
+const licenseName = 'LICENSE';
 const projectSkill = '.agents/skills/feature-delivery/SKILL.md';
 const claudeSkill = '.claude/skills/feature-delivery/SKILL.md';
 const projectLock = '.agents/engineering-workflows.lock.json';
@@ -106,12 +107,14 @@ function sha(content) {
   return createHash('sha256').update(content).digest('hex');
 }
 
-function manifest(content, paths) {
+function manifest(content, skillPaths, licensePaths) {
   if (content === undefined) return undefined;
   try {
     const value = JSON.parse(content);
+    const count = Object.keys(value.files).length;
+    const paths = count === skillPaths.length ? skillPaths : [...skillPaths, ...licensePaths];
     if (value.source === sourceId && fullCommit.test(value.commit) &&
-        Object.keys(value.files).length === paths.length && paths.every(path => digest.test(value.files[path]))) {
+        count === paths.length && paths.every(path => digest.test(value.files[path]))) {
       return value;
     }
   } catch {
@@ -129,25 +132,35 @@ function userSkill(body) {
 
 function prepare({ root, repo, commit, userDir, localPilot }) {
   const readSource = path => git(repo, 'cat-file', 'blob', `${commit}:${path}`);
-  const skill = readSource(skillSource);
-  const managed = userDir
-    ? new Map([[`${userDir}/SKILL.md`, userSkill(skill)]])
-    : new Map([[projectSkill, skill], [claudeSkill, skill]]);
+  const sourceSkill = readSource(skillSource);
+  const skill = userDir ? userSkill(sourceSkill) : sourceSkill;
+  const skillPaths = userDir ? [`${userDir}/SKILL.md`] : [projectSkill, claudeSkill];
+  const licensePaths = skillPaths.map(path => `${dirname(path)}/${licenseName}`);
+  const license = git(repo, 'ls-tree', '--name-only', commit, '--', licenseName).length
+    ? readSource(licenseName)
+    : undefined;
+  const managed = [
+    ...skillPaths.map(path => [path, skill]),
+    ...licensePaths.map(path => [path, license]),
+  ];
   const lockPath = userDir ? `${userDir}/engineering-workflows.lock.json` : projectLock;
   const beforeLock = fileAt(root, lockPath);
-  const previous = manifest(beforeLock, [...managed.keys()]);
-  const files = Object.fromEntries([...managed].map(([path, content]) => [path, sha(content)]));
+  const previous = manifest(beforeLock, skillPaths, licensePaths);
+  const files = {};
   const changes = [];
   const messages = [];
   const conflicts = [];
 
   for (const [path, content] of managed) {
+    const priorHash = previous?.files[path];
+    if (content === undefined && priorHash === undefined) continue;
     const current = fileAt(root, path);
-    if (previous ? current === undefined || sha(current) !== previous.files[path] : current !== undefined) {
+    if (priorHash === undefined ? current !== undefined : current === undefined || sha(current) !== priorHash) {
       conflicts.push(path);
-    } else if (current === undefined || !current.equals(content)) {
+    } else if (content === undefined || !current?.equals(content)) {
       changes.push({ path, current, content });
     }
+    if (content !== undefined) files[path] = sha(content);
   }
   if (!userDir && !previous) {
     const starters = new Map([
@@ -168,7 +181,10 @@ function prepare({ root, repo, commit, userDir, localPilot }) {
   const from = previous?.commit ?? 'uninstalled';
   messages.unshift(`${from} -> ${commit}${localPilot ? ' (disposable local pilot)' : ''}`);
   if (conflicts.length) throw new Error(`Installation conflicts at ${conflicts.join(', ')}. Restore or move these files before retrying.`);
-  for (const { path, current } of changes) messages.push(`${current === undefined ? 'Add' : 'Update'} ${path}`);
+  for (const { path, current, content } of changes) {
+    const action = content === undefined ? 'Remove' : current === undefined ? 'Add' : 'Update';
+    messages.push(`${action} ${path}`);
+  }
   if (!changes.length) messages.push('Already up to date.');
   return { lockPath, changes, messages };
 }
@@ -179,24 +195,29 @@ function writeChanges(root, changes) {
   try {
     for (const change of changes) {
       const destination = join(root, change.path);
+      if (change.content === undefined) {
+        staged.push({ ...change, destination });
+        continue;
+      }
       mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
       const temporary = join(dirname(destination), `.engineering-workflows-${randomUUID()}.tmp`);
       staged.push({ ...change, destination, temporary });
       writeFileSync(temporary, change.content, { flag: 'wx', mode: 0o600 });
     }
     for (const entry of staged) {
-      renameSync(entry.temporary, entry.destination);
+      if (entry.temporary) renameSync(entry.temporary, entry.destination);
+      else unlinkSync(entry.destination);
       installed.push(entry);
     }
   } catch (error) {
     for (const entry of installed.reverse()) {
       if (entry.current === undefined) unlinkSync(entry.destination);
-      else writeFileSync(entry.destination, entry.current);
+      else writeFileSync(entry.destination, entry.current, { mode: 0o600 });
     }
     throw error;
   } finally {
     for (const { temporary } of staged) {
-      if (lstatSync(temporary, { throwIfNoEntry: false })) unlinkSync(temporary);
+      if (temporary && lstatSync(temporary, { throwIfNoEntry: false })) unlinkSync(temporary);
     }
   }
 }
