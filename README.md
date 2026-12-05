@@ -6,25 +6,32 @@ Created by Dimitrios Kanellopoulos.
 
 ## Install and update
 
-Start with a personal install to add the workflow to your own client profile, including when you work in public repositories. Use a project install when a private GitHub repository needs a shared, reviewed pin.
-
-Use Node.js 22 and Git. The examples below use `v0.2.0`. To test a candidate before release, use its full commit SHA.
+Use Node.js 22 and Git. A personal install adds `engineering-feature-delivery` to your client profile so you can use it in public repositories and projects without a pin.
 
 ### Copy-paste setup prompt
 
-Open an agent session and paste this prompt. For a project install, open the session in the target repository and ask for a project pin.
+Paste this into Codex, Claude Code, or Antigravity.
 
-> Set up Engineering Workflows using release `v0.2.0` from `https://github.com/jimmykane/engineering-workflows`. Reuse a trusted local checkout of Engineering Workflows if available, or clone it into a directory separate from the current project.
->
-> Fetch the selected tag from `origin`, resolve its exact `refs/tags/<tag>^{commit}` ref to a full commit SHA, and create a temporary detached Git worktree at that commit. Stop if any of these steps fail. Run `scripts/sync.mjs` from that worktree with Node.js 22 and pass the resolved SHA as `--ref` for both preview and apply.
->
-> Use a personal install for this client (`codex`, `claude`, or `antigravity`) by default. If I ask for a project pin, find the target root with `git rev-parse --show-toplevel` and verify that every fetch and push remote points to a private GitHub repository before using project mode. If you cannot verify a remote, tell me what you need before applying project changes. Preview the selected install and apply it if there are no conflicts. For a project install, preserve existing project rules and merge applicable installer suggestions into `AGENTS.md` and `CLAUDE.md`.
->
-> Verify that the installation lockfile records the resolved commit, then remove the temporary worktree. Summarize the changes and tell me which skill to look for in a fresh session, using the name in the installed `SKILL.md`. Leave project changes ready for review.
+> Install Engineering Workflows for my current client from `https://github.com/jimmykane/engineering-workflows`. Check out the exact `v0.2.0` release tag in a separate directory. Run its `scripts/sync.mjs` with Node.js 22 in `personal` mode, passing the release commit as `--ref`. Preview first, apply if there are no conflicts, and verify the lockfile pin.
 
 ### Run the installer yourself
 
-Clone `jimmykane/engineering-workflows` wherever you keep source checkouts, or reuse a trusted local checkout. Set `workflows_repo` to the full path of the source checkout. The setup block fetches the selected tag and opens its commit in a temporary Git worktree for either install mode.
+From the folder where you keep source checkouts, preview a personal install. Replace `codex` with `claude` or `antigravity` if needed.
+
+```bash
+git clone --no-checkout https://github.com/jimmykane/engineering-workflows.git &&
+  git -C engineering-workflows checkout --detach refs/tags/v0.2.0 &&
+  node engineering-workflows/scripts/sync.mjs personal --client codex --ref v0.2.0
+```
+
+Review the preview, then rerun the `node` command with `--apply` and open a fresh client session. In a project with a pin, use its `feature-delivery` skill. [Codex discovery](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) · [Claude Code discovery](https://code.claude.com/docs/en/skills) · [Antigravity discovery](https://antigravity.google/docs/skills)
+
+<details>
+<summary>Private project installs, updates, and rollback</summary>
+
+### Use an existing source checkout
+
+Set `workflows_repo` to the full path of a trusted Engineering Workflows checkout. These commands open the selected release in a temporary worktree for project installs and updates.
 
 ```bash
 workflows_repo="/path/to/engineering-workflows"
@@ -34,16 +41,6 @@ git -C "$workflows_repo" fetch origin tag "$workflow_tag" &&
   workflow_checkout="$(mktemp -d)" &&
   git -C "$workflows_repo" worktree add --detach "$workflow_checkout" "$workflow_commit"
 ```
-
-#### Personal install
-
-Once setup succeeds, preview in the same shell. Replace `codex` with `claude` or `antigravity` for those clients. Rerun with `--apply` after reviewing the result.
-
-```bash
-node "$workflow_checkout/scripts/sync.mjs" personal --client codex --ref "$workflow_commit"
-```
-
-Open a fresh client session to use `engineering-feature-delivery` in projects without a pin. In an adopted project, use its pinned `feature-delivery` skill. [Codex discovery](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) · [Claude Code discovery](https://code.claude.com/docs/en/skills) · [Antigravity discovery](https://antigravity.google/docs/skills)
 
 #### Project install
 
@@ -74,7 +71,9 @@ git -C "$workflows_repo" worktree remove "$workflow_checkout"
 
 For revisions that include the [MIT license](LICENSE), both install modes copy it beside each `SKILL.md` and record it in the lockfile. The `v0.1.0` pin predates the license.
 
-To update, repeat setup with the new tag, preview first, then apply and review the diff. To test a release candidate, set `workflow_commit` to its full commit SHA from a trusted local checkout and create the detached worktree at that commit. The installer reads versioned files at the selected revision and stops on managed-file conflicts. Restore the last reviewed copies or move conflicting, unmanaged files before retrying. Starter files belong to the adopter after installation. Review the release notes for changes to starters and merge applicable changes manually. The installer writes locally, and the project owner decides when to commit or push.
+To update, open a worktree for the new tag, preview first, then apply and review the diff. For a personal update, run `node "$workflow_checkout/scripts/sync.mjs" personal --client codex --ref "$workflow_commit"`, replacing `codex` with your client as needed. To test a release candidate, set `workflow_commit` to its full commit SHA from a trusted local checkout and create the detached worktree at that commit.
+
+The installer stops on managed-file conflicts. Restore the last reviewed copies or move conflicting unmanaged files before retrying. Review the release notes for changes to project-owned starter files and merge applicable changes manually.
 
 ### Roll back a project pin
 
@@ -97,6 +96,8 @@ node "$workflow_checkout/scripts/sync.mjs" project --target "$target_repo" --ref
 ```
 
 Verify that the project lockfile records `rollback_commit`. Review the changes to the lockfile and both skill directories through the project's usual review process, then remove the temporary worktree with the cleanup command above.
+
+</details>
 
 ## Deliver a change
 
