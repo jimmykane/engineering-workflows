@@ -101,8 +101,9 @@ jobs:
           npm install --global @openai/codex@0.171.0-alpha.13.2 @anthropic-ai/claude-code@2.1.337
           curl --fail --silent --show-error --location https://antigravity.google/cli/install.sh \
             --output "$RUNNER_TEMP/antigravity-install.sh"
-          bash "$RUNNER_TEMP/antigravity-install.sh" --skip-path --skip-aliases
-          printf '%s\n' "$HOME/.local/bin" >> "$GITHUB_PATH"
+          bash "$RUNNER_TEMP/antigravity-install.sh" --dir "$RUNNER_TEMP/antigravity-bin"
+          "$RUNNER_TEMP/antigravity-bin/agy" --version
+          printf '%s\n' "$RUNNER_TEMP/antigravity-bin" >> "$GITHUB_PATH"
           google-chrome --version
       - name: Run the Codex pilot and smoke tests
         env:
