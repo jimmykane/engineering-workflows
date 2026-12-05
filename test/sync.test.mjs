@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
@@ -152,20 +153,82 @@ esac
   assert.equal(JSON.parse(read(directory, lock)).commit, first);
 });
 
-test('installs distinct, pinned personal skills in all three profile layouts', t => {
+test('installs the shared engineering skill in all three profile layouts', t => {
   const profile = target(t);
   const destinations = {
     codex: '.agents/skills', claude: '.claude/skills', antigravity: '.gemini/config/skills',
   };
   for (const [client, destination] of Object.entries(destinations)) {
     const options = { mode: 'personal', client, ref: first };
-    const dir = join(profile, destination, 'personal-feature-delivery');
+    const dir = join(profile, destination, 'engineering-feature-delivery');
     syncWorkflow(options, { profile, repo });
     assert.equal(existsSync(dir), false);
 
     syncWorkflow({ ...options, apply: true }, { profile, repo });
-    assert.match(read(dir, 'SKILL.md'), /name: personal-feature-delivery/);
+    assert.match(read(dir, 'SKILL.md'), /^name: engineering-feature-delivery$/m);
     assert.match(read(dir, 'SKILL.md'), /use the project copy/);
     assert.equal(JSON.parse(read(dir, 'engineering-workflows.lock.json')).commit, first);
   }
+});
+
+const legacyUserDir = '.agents/skills/personal-feature-delivery';
+const currentUserDir = '.agents/skills/engineering-feature-delivery';
+const lockName = 'engineering-workflows.lock.json';
+
+function legacyUserInstall(profile) {
+  const dir = join(profile, legacyUserDir);
+  mkdirSync(dir, { recursive: true });
+  const content = original.replace('name: feature-delivery', 'name: personal-feature-delivery');
+  writeFileSync(join(dir, 'SKILL.md'), content);
+  writeFileSync(join(dir, lockName), JSON.stringify({
+    source: 'jimmykane/engineering-workflows',
+    commit: first,
+    files: { [`${legacyUserDir}/SKILL.md`]: createHash('sha256').update(content).digest('hex') },
+  }));
+  return dir;
+}
+
+test('previews the rename and migrates an older managed skill without removing other files', t => {
+  const profile = target(t);
+  const previous = legacyUserInstall(profile);
+  const current = join(profile, currentUserDir);
+  const input = { mode: 'personal', client: 'codex', ref: second };
+  writeFileSync(join(previous, 'notes.md'), 'Local notes.\n');
+
+  const preview = syncWorkflow(input, { profile, repo }).join('\n');
+  assert.match(preview, new RegExp(`${first} -> ${second}`));
+  assert.match(preview, /Add .agents\/skills\/engineering-feature-delivery\/SKILL.md/);
+  assert.match(preview, /Remove .agents\/skills\/personal-feature-delivery\/SKILL.md/);
+  assert.equal(existsSync(current), false);
+  assert.ok(existsSync(join(previous, 'SKILL.md')));
+
+  syncWorkflow({ ...input, apply: true }, { profile, repo });
+  assert.match(read(current, 'SKILL.md'), /^name: engineering-feature-delivery$/m);
+  assert.match(read(current, 'SKILL.md'), /A fixture-only update/);
+  assert.equal(JSON.parse(read(current, lockName)).commit, second);
+  assert.equal(existsSync(join(previous, 'SKILL.md')), false);
+  assert.equal(existsSync(join(previous, lockName)), false);
+  assert.equal(read(previous, 'notes.md'), 'Local notes.\n');
+  assert.match(syncWorkflow({ ...input, apply: true }, { profile, repo }).join('\n'), /Already up to date/);
+});
+
+test('keeps an edited legacy skill in place and reports the conflict', t => {
+  const profile = target(t);
+  const previous = legacyUserInstall(profile);
+  const installed = { mode: 'personal', client: 'codex', ref: second, apply: true };
+  writeFileSync(join(previous, 'SKILL.md'), 'Local edits.\n');
+  assert.throws(() => syncWorkflow(installed, { profile, repo }), /Installation conflicts at .agents\/skills\/personal-feature-delivery/);
+  assert.equal(read(previous, 'SKILL.md'), 'Local edits.\n');
+  assert.equal(existsSync(join(profile, currentUserDir)), false);
+});
+
+test('respects a running legacy installer during the rename', t => {
+  const profile = target(t);
+  const previous = legacyUserInstall(profile);
+  mkdirSync(join(previous, `${lockName}.installing`));
+  const installed = { mode: 'personal', client: 'codex', ref: second, apply: true };
+  assert.throws(() => syncWorkflow(installed, { profile, repo }), /Another install is active/);
+  assert.ok(existsSync(join(previous, 'SKILL.md')));
+  assert.equal(existsSync(join(profile, currentUserDir, 'SKILL.md')), false);
+  assert.equal(existsSync(join(profile, currentUserDir, `${lockName}.installing`)), false);
 });
