@@ -1,5 +1,17 @@
 # Workflow evaluations
 
+## Run the local release pilot
+
+From a clean checkout of the exact candidate commit, run this with Node.js 22, Chrome, and signed-in Codex, Claude Code, and Antigravity CLIs:
+
+```bash
+node scripts/live-pilot.mjs
+```
+
+Set `RELEASE_PILOT_AGY` or `RELEASE_PILOT_CHROME` to an executable path if Antigravity is outside your shell's PATH or Chrome is in a custom location. To rerun one client, pass `codex`, `claude`, or `antigravity`. Copy the sanitized output into the draft notes after the pilot succeeds.
+
+## Run the evaluations manually
+
 Use a new Git repository with no remotes. Copy `fixture/index.html` into it, add the brief below as `TASK.md`, and run the [project installer](../README.md#install-and-update) with `--local-pilot`. Keep the working tree and transcripts out of shared repositories. Review [the scenarios](scenarios.json) after each run. Give the client only the prompt and the fixture, then judge the outcome against `expect`.
 
 ## Pilot task brief

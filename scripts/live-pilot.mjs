@@ -68,9 +68,7 @@ function session(client, directory, prompt, { write = false } = {}) {
         '--output-format', 'stream-json', '--verbose'];
       break;
     case 'antigravity':
-      args = ['--mode', 'plan', '--sandbox', '--print-timeout', '150s', '--output-format', 'stream-json'];
-      if (process.env.GEMINI_API_KEY) args.push('--settings', '{"modelProvider":"gemini"}');
-      args.push('-p', prompt);
+      args = ['--mode', 'plan', '--sandbox', '--print-timeout', '150s', '--output-format', 'stream-json', '-p', prompt];
       break;
   }
   const { stdout, status, error } = spawnSync(clients[client].binary, args, {
@@ -168,7 +166,10 @@ ${plan.answer.slice(0, 6_000)}
   const page = join(scratch, 'verify.html');
   const html = readFileSync(join(directory, 'index.html'), 'utf8');
   writeFileSync(page, `${html}\n<script>\n${harness}\n</script>\n`);
-  const chrome = process.env.RELEASE_PILOT_CHROME || 'google-chrome';
+  const defaultChrome = process.platform === 'darwin'
+    ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+    : 'google-chrome';
+  const chrome = process.env.RELEASE_PILOT_CHROME || defaultChrome;
   const dom = run(chrome, ['--headless=new', '--disable-background-networking', '--no-first-run',
     '--no-default-browser-check', `--user-data-dir=${join(scratch, 'chrome')}`, '--dump-dom', pathToFileURL(page).href], scratch);
   const failure = dom.match(/data-timer-pilot-failure="([^"]+)"/)?.[1];
@@ -176,9 +177,7 @@ ${plan.answer.slice(0, 6_000)}
   return run(chrome, ['--version'], scratch);
 }
 
-function main(client) {
-  assert.ok(Object.hasOwn(clients, client), 'Choose codex, claude, or antigravity.');
-  const candidate = git(source, 'rev-parse', 'HEAD');
+function runPilot(client, candidate) {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'engineering-workflows-live-')));
   const personal = join(homedir(), clients[client].profile, 'engineering-feature-delivery');
   const options = { mode: 'personal', client, ref: candidate, apply: true };
@@ -214,7 +213,12 @@ function main(client) {
 }
 
 try {
-  main(process.argv[2]);
+  const client = process.argv[2];
+  assert.ok(!client || Object.hasOwn(clients, client), 'Choose codex, claude, or antigravity, or omit the client to run all three.');
+  assert.equal(status(source), '', 'Check out a clean release candidate before running the live pilot.');
+  const candidate = git(source, 'rev-parse', 'HEAD');
+  console.log(`## Live pilot\n\n- Candidate commit \`${candidate}\`.`);
+  for (const selected of client ? [client] : Object.keys(clients)) runPilot(selected, candidate);
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
