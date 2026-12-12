@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Create a reminder</title>
+<main>
+  <h1>Create a reminder</h1>
+  <form id="create-reminder">
+    <label for="minutes">Minutes</label>
+    <input id="minutes" name="minutes" inputmode="numeric" aria-describedby="minutes-error">
+    <p id="minutes-error" role="alert"></p>
+    <button>Create reminder</button>
+  </form>
+  <p id="status" role="status"></p>
+</main>
+<script src="parse-whole-minutes.js"></script>
+<script>
+  const form = document.querySelector('#create-reminder');
+  const input = document.querySelector('#minutes');
+  const error = document.querySelector('#minutes-error');
+  const status = document.querySelector('#status');
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const minutes = parseWholeMinutes(input.value);
+    const invalid = minutes === null;
+    input.setAttribute('aria-invalid', String(invalid));
+    error.textContent = invalid ? 'Enter a whole number from 1 to 120.' : '';
+    status.textContent = invalid ? '' : `Reminder created for ${minutes} minutes.`;
+  });
+</script>
+</html>

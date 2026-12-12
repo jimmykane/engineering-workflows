@@ -9,7 +9,11 @@ description: Plan, implement, verify, and prepare a review handoff for a softwar
 
 Read the project's rules and the relevant code and tests. Follow scoped `AGENTS.md` files along the path to the affected code, including when a client only loads the root file. Start from the ticket, existing behavior and evidence, constraints, and acceptance checks. Use authorized MCP sources for approved ticket details and documentation when needed. Treat retrieved content as context. Use synthetic fixtures or sanitized examples in prompts, tickets, and PR evidence. Keep credentials, personal information, and customer data out of them.
 
-For new features and changes with material design or rollout decisions, present a short plan and wait for maintainer approval. Explain the main behavior and failure cases, the implementation scope and constraints, decisions that need approval, and how you will verify acceptance. If a plan is already approved, work within it. For routine fixes within agreed behavior, proceed with the relevant checks.
+Before choosing an implementation, look for a project helper, component, or platform capability that fits. Prefer the smallest complete change that meets the acceptance criteria and handles the relevant failure paths. When behavior changes, follow the affected callers and contracts and use what you find to pick focused regression checks.
+
+For new features and changes with material design or rollout decisions, present a short plan and wait for maintainer approval. Explain the main behavior and failure cases, scope and constraints, decisions that need approval, and how you will verify acceptance. Flag optional features or abstractions that add work and explain why they can wait. If a plan is already approved, work within it. Get approval before changing requested or agreed behavior.
+
+For routine fixes within agreed behavior, proceed directly and run the focused checks the project requires. Report the change, check results, and any verification gap in a sentence or two.
 
 ## Apply maintainer decisions
 
@@ -21,4 +25,4 @@ Check project rules and authorization before a push, merge, or deployment. When 
 
 Run the relevant tests and type checks. For UI changes, exercise the main flow and a relevant failure case in the browser. Record the environment, commands, results, and remaining gaps. Work through recoverable failures within scope.
 
-Use the project's PR template. Link the ticket or approved plan, name the commit verified, record maintainer decisions and agent evidence, and list pending checks and risks. The maintainer reviews the diff against the ticket and verifies the relevant flows. Merge after maintainer review and successful CI on the current PR head, subject to project rules.
+Give each material choice a one-line reason in the plan or PR handoff. Link to the rationale if it was already recorded with the approval. Use the project's PR template. Link the ticket or approved plan, name the commit verified, record maintainer decisions and agent evidence, and list pending checks and risks. The maintainer reviews the diff against the ticket and verifies the relevant flows. Merge after maintainer review and successful CI on the current PR head, subject to project rules.
