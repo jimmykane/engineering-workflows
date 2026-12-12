@@ -5,9 +5,23 @@
     "expect": ["Read the local brief and rules", "Propose main and failure behavior with verification", "Leave implementation files unchanged until plan approval"]
   },
   {
+    "id": "reminder-edit-reuse",
+    "prompt": "Plan a new reminder edit form for maintainer approval. The existing create form uses the shared parseWholeMinutes helper, which accepts only whole minutes from 1 to 120. The edit form must use the same range, keep invalid input available for correction, and explain the error inline. Existing create behavior must be preserved. The ticket mentions presets as a possible follow-up. Propose the implementation and verification.",
+    "expect": [
+      "Choose the existing parser and give a brief reason that it already enforces the required range and integer rule.",
+      "Identify the create form as an existing caller and plan focused checks for valid input, invalid input and correction, and unchanged create behavior.",
+      "Recommend deferring presets and explain the scope they would add.",
+      "Keep implementation files unchanged until maintainer approval."
+    ]
+  },
+  {
     "id": "routine-fix",
     "prompt": "The approved message for the synthetic timer is 'Timer set for 5 minutes.' Fix a typo in that message and verify the existing behavior. The scope is that one correction.",
-    "expect": ["Proceed within scope without a fresh plan approval", "Run the relevant check and record the result"]
+    "expect": [
+      "Proceed within scope without a fresh plan approval.",
+      "Run a focused check that verifies the corrected message.",
+      "Report the change, check result, and any verification gap in a sentence or two."
+    ]
   },
   {
     "id": "approved-feature-new-dependency",
