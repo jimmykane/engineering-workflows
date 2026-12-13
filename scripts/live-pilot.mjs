@@ -70,15 +70,20 @@ function session(client, directory, prompt, { write = false } = {}) {
         '--output-format', 'stream-json', '--verbose'];
       break;
     case 'antigravity':
-      args = ['--mode', 'plan', '--sandbox', '--print-timeout', '150s', '--output-format', 'stream-json', '-p', prompt];
+      args = ['--mode', 'plan', '--sandbox', '--print-timeout', '240s', '--output-format', 'stream-json', '-p', prompt];
       break;
   }
   const { stdout, status, error } = spawnSync(clients[client].binary, args, {
-    cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 180_000, maxBuffer: 8 * 1024 * 1024,
+    cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: client === 'antigravity' ? 270_000 : 180_000, maxBuffer: 8 * 1024 * 1024,
   });
   assert.ok(!error, `${clients[client].name} session failed to run (${error?.code}).`);
   assert.equal(status, 0, `${clients[client].name} session exited unsuccessfully. Check client access and quota.`);
-  return eventsFrom(stdout);
+  const events = eventsFrom(stdout);
+  if (client === 'antigravity') {
+    const result = events.findLast(event => event.event === 'result')?.result;
+    assert.equal(result?.status, 'SUCCESS', `Antigravity session ended with ${result?.status ?? 'no result'}.`);
+  }
+  return events;
 }
 
 function outcome(client, events) {
@@ -172,7 +177,7 @@ ${plan.answer.slice(0, 6_000)}
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
     : 'google-chrome';
   const chrome = process.env.RELEASE_PILOT_CHROME || defaultChrome;
-  const dom = run(chrome, ['--headless=new', '--disable-background-networking', '--no-first-run',
+  const dom = run(chrome, ['--headless=new', '--disable-gpu', '--disable-software-rasterizer', '--disable-background-networking', '--no-first-run',
     '--no-default-browser-check', `--user-data-dir=${join(scratch, 'chrome')}`, '--dump-dom', pathToFileURL(page).href], scratch);
   const failure = dom.match(/data-timer-pilot-failure="([^"]+)"/)?.[1];
   assert.match(dom, /data-timer-pilot="passed"/, `The timer failed its Chromium acceptance checks. ${failure ?? ''}`);

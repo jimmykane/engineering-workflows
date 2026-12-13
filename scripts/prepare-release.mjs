@@ -120,7 +120,9 @@ async function main(signal) {
       preparePath(home, join(home, root));
       const output = await withCandidateSkill(join(home, path), join(scratch, path),
         () => runPilot(client, checkout, signal));
-      return pilotEvidence(output, candidate);
+      const notes = pilotEvidence(output, candidate);
+      console.error(`Live pilot passed for ${client}.`);
+      return notes;
     }));
     const evidence = results.map(result => {
       if (result.status === 'rejected') throw result.reason;
