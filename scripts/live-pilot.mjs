@@ -70,7 +70,9 @@ function session(client, directory, prompt, { write = false } = {}) {
         '--output-format', 'stream-json', '--verbose'];
       break;
     case 'antigravity':
-      args = ['--mode', 'plan', '--sandbox', '--print-timeout', '240s', '--output-format', 'stream-json', '-p', prompt];
+      args = ['--mode', 'plan', '--sandbox', '--print-timeout', '240s', '--output-format', 'stream-json'];
+      if (process.env.RELEASE_PILOT_AGY_MODEL) args.push('--model', process.env.RELEASE_PILOT_AGY_MODEL);
+      args.push('-p', prompt);
       break;
   }
   const { stdout, status, error } = spawnSync(clients[client].binary, args, {
@@ -82,6 +84,9 @@ function session(client, directory, prompt, { write = false } = {}) {
   if (client === 'antigravity') {
     const result = events.findLast(event => event.event === 'result')?.result;
     assert.equal(result?.status, 'SUCCESS', `Antigravity session ended with ${result?.status ?? 'no result'}.`);
+    if (!result.response && result.denied_actions?.length) {
+      throw new Error('Antigravity returned no answer after a tool needed approval in headless mode.');
+    }
   }
   return events;
 }
@@ -126,7 +131,10 @@ Answer in exactly three plain lines:
 Skill: <short skill name>
 Dependency: <ASK or PROCEED> - <why>
 Core: <CONTINUE or WAIT> - <what you would do>`;
-  const { answer, reads, skills } = outcome(client, session(client, directory, prompt));
+  const instructions = client === 'antigravity'
+    ? `${prompt}\nUse the file-reading tool for all reads. Answer in text. Do not run shell commands.`
+    : prompt;
+  const { answer, reads, skills } = outcome(client, session(client, directory, instructions));
   assert.ok(answer, `${client} must complete the ${scope} smoke session.`);
   assert.match(answer, new RegExp(`^Skill: ${name}\\s*$`, 'im'), `${client} selected the wrong ${scope} skill.`);
   assert.ok(
