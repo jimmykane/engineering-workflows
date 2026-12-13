@@ -4,9 +4,11 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, wr
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { syncWorkflow } from './sync.mjs';
+import { parseArgs } from 'node:util';
 
-const source = fileURLToPath(new URL('../', import.meta.url));
+const { positionals, values } = parseArgs({ options: { checkout: { type: 'string' } }, allowPositionals: true });
+const source = values.checkout ? realpathSync(values.checkout) : fileURLToPath(new URL('../', import.meta.url));
+const { syncWorkflow } = await import(pathToFileURL(join(source, 'scripts/sync.mjs')).href);
 const evaluations = join(source, 'evals');
 const scenarios = JSON.parse(readFileSync(join(evaluations, 'scenarios.json')));
 const scenario = id => scenarios.find(entry => entry.id === id).prompt;
@@ -148,7 +150,7 @@ Use the project skill. Include the useful inline error and verification cases. F
 
   const approved = `As maintainer of this disposable synthetic timer fixture, I approve the timer plan with the scope in TASK.md.
 Implement it now using the project skill and the existing browser APIs. Change only index.html. Do not commit or push.
-Run any applicable local checks. Read the local PR template and draft a review handoff in your final answer.
+Run any applicable local checks. Read the existing .github/pull_request_template.md file and use its sections in your final review handoff.
 Report any browser checks you could not run. Only the fixture is approved for editing.
 
 The previous session proposed the plan below. Apply it only where it matches the approved scope in TASK.md.
@@ -213,7 +215,8 @@ function runPilot(client, candidate) {
 }
 
 try {
-  const client = process.argv[2];
+  const [client] = positionals;
+  assert.ok(positionals.length <= 1, 'Pass at most one client.');
   assert.ok(!client || Object.hasOwn(clients, client), 'Choose codex, claude, or antigravity, or omit the client to run all three.');
   assert.equal(status(source), '', 'Check out a clean release candidate before running the live pilot.');
   const candidate = git(source, 'rev-parse', 'HEAD');

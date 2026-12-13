@@ -27,7 +27,7 @@ function requireCheck(workflow, candidate) {
 
 function runPilot(client, checkout, signal) {
   return new Promise((resolve, reject) => {
-    const child = execFile(process.execPath, ['scripts/live-pilot.mjs', client], { cwd: checkout, signal },
+    const child = execFile(process.execPath, [join(source, 'scripts/live-pilot.mjs'), client, '--checkout', checkout], { cwd: checkout, signal },
       (error, stdout) => error ? reject(error) : resolve(stdout.trimEnd()));
     child.stderr.pipe(process.stderr, { end: false });
   });
@@ -112,17 +112,20 @@ async function main(signal) {
     const notes = run(process.execPath, args, checkout, true).split('\n## Maintainer review\n')[0].trimEnd();
     assert.ok(notes.includes(`- Candidate commit \`${candidate}\`.`), 'Expected preflight notes for the candidate commit.');
     const { syncWorkflow } = await import(pathToFileURL(join(checkout, 'scripts/sync.mjs')).href);
-    const evidence = [];
     const home = realpathSync(homedir());
-    for (const [client, root] of Object.entries(profiles)) {
+    const results = await Promise.allSettled(Object.entries(profiles).map(async ([client, root]) => {
       const path = join(root, 'engineering-feature-delivery');
       syncWorkflow({ mode: 'personal', client, ref: candidate, apply: true }, { profile: scratch });
       signal.throwIfAborted();
       preparePath(home, join(home, root));
       const output = await withCandidateSkill(join(home, path), join(scratch, path),
         () => runPilot(client, checkout, signal));
-      evidence.push(pilotEvidence(output, candidate));
-    }
+      return pilotEvidence(output, candidate);
+    }));
+    const evidence = results.map(result => {
+      if (result.status === 'rejected') throw result.reason;
+      return result.value;
+    });
     console.log([notes,
       `- [Standard checks](${checks}) and [Release preflight](${preflight}) passed on GitHub.`,
       '', '## Live pilot', '', ...evidence, '',
