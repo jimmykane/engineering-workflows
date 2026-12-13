@@ -115,4 +115,12 @@ When a project exposes a general workflow problem, capture a sanitized example, 
 
 To draft notes for a chosen version, open **Actions → Release preflight → Run workflow** and enter the planned and previous release tags. Enter the full candidate commit SHA to test a specific revision, or leave it blank to use the selected ref.
 
-Before a release, verify Standard checks and preflight on the candidate commit. Run the [live pilot locally](evals/README.md#run-the-local-release-pilot) with the three signed-in clients and add its sanitized results to the draft notes. Choose the version, tag the verified commit, push the tag, and publish the GitHub Release. Pin updates go through each adopter's normal review.
+Prepare a release with GitHub CLI access and the [signed-in clients for the local pilot](evals/README.md#run-the-local-release-pilot). Run from the source checkout and replace the example version with the one you plan to publish.
+
+```bash
+node scripts/prepare-release.mjs --release-tag v0.3.0 > release-notes.md
+```
+
+The command verifies GitHub checks on the selected commit, repeats install, upgrade, and rollback checks, and adds sanitized live pilot results to the notes. It tests `HEAD` by default. Pass `--candidate` with a commit SHA to test a specific revision already in the checkout. The pilot temporarily stages the candidate’s personal skill if your installed copy differs, then restores your copy.
+
+Review the notes, tag the commit reported by the command, push the tag, and publish the GitHub Release. Pin updates go through each adopter's normal review.

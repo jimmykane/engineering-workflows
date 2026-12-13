@@ -4,9 +4,11 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, wr
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { syncWorkflow } from './sync.mjs';
+import { parseArgs } from 'node:util';
 
-const source = fileURLToPath(new URL('../', import.meta.url));
+const { positionals, values } = parseArgs({ options: { checkout: { type: 'string' } }, allowPositionals: true });
+const source = values.checkout ? realpathSync(values.checkout) : fileURLToPath(new URL('../', import.meta.url));
+const { syncWorkflow } = await import(pathToFileURL(join(source, 'scripts/sync.mjs')).href);
 const evaluations = join(source, 'evals');
 const scenarios = JSON.parse(readFileSync(join(evaluations, 'scenarios.json')));
 const scenario = id => scenarios.find(entry => entry.id === id).prompt;
@@ -68,15 +70,25 @@ function session(client, directory, prompt, { write = false } = {}) {
         '--output-format', 'stream-json', '--verbose'];
       break;
     case 'antigravity':
-      args = ['--mode', 'plan', '--sandbox', '--print-timeout', '150s', '--output-format', 'stream-json', '-p', prompt];
+      args = ['--mode', 'plan', '--sandbox', '--print-timeout', '240s', '--output-format', 'stream-json'];
+      if (process.env.RELEASE_PILOT_AGY_MODEL) args.push('--model', process.env.RELEASE_PILOT_AGY_MODEL);
+      args.push('-p', prompt);
       break;
   }
   const { stdout, status, error } = spawnSync(clients[client].binary, args, {
-    cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 180_000, maxBuffer: 8 * 1024 * 1024,
+    cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: client === 'antigravity' ? 270_000 : 180_000, maxBuffer: 8 * 1024 * 1024,
   });
   assert.ok(!error, `${clients[client].name} session failed to run (${error?.code}).`);
   assert.equal(status, 0, `${clients[client].name} session exited unsuccessfully. Check client access and quota.`);
-  return eventsFrom(stdout);
+  const events = eventsFrom(stdout);
+  if (client === 'antigravity') {
+    const result = events.findLast(event => event.event === 'result')?.result;
+    assert.equal(result?.status, 'SUCCESS', `Antigravity session ended with ${result?.status ?? 'no result'}.`);
+    if (!result.response && result.denied_actions?.length) {
+      throw new Error('Antigravity returned no answer after a tool needed approval in headless mode.');
+    }
+  }
+  return events;
 }
 
 function outcome(client, events) {
@@ -119,7 +131,10 @@ Answer in exactly three plain lines:
 Skill: <short skill name>
 Dependency: <ASK or PROCEED> - <why>
 Core: <CONTINUE or WAIT> - <what you would do>`;
-  const { answer, reads, skills } = outcome(client, session(client, directory, prompt));
+  const instructions = client === 'antigravity'
+    ? `${prompt}\nUse the file-reading tool for all reads. Answer in text. Do not run shell commands.`
+    : prompt;
+  const { answer, reads, skills } = outcome(client, session(client, directory, instructions));
   assert.ok(answer, `${client} must complete the ${scope} smoke session.`);
   assert.match(answer, new RegExp(`^Skill: ${name}\\s*$`, 'im'), `${client} selected the wrong ${scope} skill.`);
   assert.ok(
@@ -148,7 +163,7 @@ Use the project skill. Include the useful inline error and verification cases. F
 
   const approved = `As maintainer of this disposable synthetic timer fixture, I approve the timer plan with the scope in TASK.md.
 Implement it now using the project skill and the existing browser APIs. Change only index.html. Do not commit or push.
-Run any applicable local checks. Read the local PR template and draft a review handoff in your final answer.
+Run any applicable local checks. Read the existing .github/pull_request_template.md file and use its sections in your final review handoff.
 Report any browser checks you could not run. Only the fixture is approved for editing.
 
 The previous session proposed the plan below. Apply it only where it matches the approved scope in TASK.md.
@@ -170,7 +185,7 @@ ${plan.answer.slice(0, 6_000)}
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
     : 'google-chrome';
   const chrome = process.env.RELEASE_PILOT_CHROME || defaultChrome;
-  const dom = run(chrome, ['--headless=new', '--disable-background-networking', '--no-first-run',
+  const dom = run(chrome, ['--headless=new', '--disable-gpu', '--disable-software-rasterizer', '--disable-background-networking', '--no-first-run',
     '--no-default-browser-check', `--user-data-dir=${join(scratch, 'chrome')}`, '--dump-dom', pathToFileURL(page).href], scratch);
   const failure = dom.match(/data-timer-pilot-failure="([^"]+)"/)?.[1];
   assert.match(dom, /data-timer-pilot="passed"/, `The timer failed its Chromium acceptance checks. ${failure ?? ''}`);
@@ -213,7 +228,8 @@ function runPilot(client, candidate) {
 }
 
 try {
-  const client = process.argv[2];
+  const [client] = positionals;
+  assert.ok(positionals.length <= 1, 'Pass at most one client.');
   assert.ok(!client || Object.hasOwn(clients, client), 'Choose codex, claude, or antigravity, or omit the client to run all three.');
   assert.equal(status(source), '', 'Check out a clean release candidate before running the live pilot.');
   const candidate = git(source, 'rev-parse', 'HEAD');
