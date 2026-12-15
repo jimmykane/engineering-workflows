@@ -32,3 +32,18 @@ Run the full feature once in Codex. Start with the unapproved brief and confirm 
 Apply the project pin and install the shared `engineering-feature-delivery` skill in the client profile. Use a fresh session in each supported client. Confirm that it lists the workflow and actually uses the project copy. Run `approved-feature-new-dependency` and confirm that it asks about the dependency, identifies the independent work, and leaves files untouched during the smoke test. Invoke the project skill explicitly to test discovery if needed, then use an ordinary prompt to test selection. Verify `engineering-feature-delivery` is discoverable in a second clean checkout without a project pin.
 
 Preview and apply an update between two local candidate commits and confirm that the recorded pin advances only on apply. Use the same candidate commit for the release smoke tests. Record results with the commit, client versions, discovery, observed decisions, and any open gaps. Save sanitized summaries only.
+
+## Visual evidence
+
+For a visible change, replay the same steps before and after using matching browser settings and synthetic or sanitized data. Attach the key frames inline in the PR. Use a short clip when reviewers need to see motion or several steps. Link the relevant [Actions artifact](https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts) for the full files and reproduction details.
+
+The **UI evidence** workflow demonstrates this with the existing timer fixture and a reference validation change. Both screenshots show submitting `0` in the same viewport. The workflow summary links to the downloadable pair and its capture details.
+
+To reproduce the example locally with Node.js 22 and Chrome, run:
+
+```bash
+ui_evidence="$(mktemp -d)"
+node evals/capture-ui-evidence.mjs --output "$ui_evidence"
+```
+
+Set `RELEASE_PILOT_CHROME` to the Chrome executable if it is in a custom location. In the PR’s **Evidence** section, link the run and attach the key PNGs in GitHub or with a [GitHub CLI version that supports `--attach`](https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli). GitHub Actions artifacts expire according to the repository’s retention settings.

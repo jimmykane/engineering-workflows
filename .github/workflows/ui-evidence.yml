@@ -1,0 +1,39 @@
+name: UI evidence
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ui-evidence.yml'
+      - 'evals/capture-ui-evidence.mjs'
+      - 'evals/fixture/index.html'
+      - 'evals/fixture/reminder-edit/parse-whole-minutes.js'
+      - 'skills/feature-delivery/SKILL.md'
+      - 'templates/pull_request_template.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Capture the same timer submission before and after validation
+        run: node evals/capture-ui-evidence.mjs --output "$RUNNER_TEMP/ui-evidence"
+      - name: Upload UI evidence
+        id: evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-evidence
+          path: ${{ runner.temp }}/ui-evidence/
+          if-no-files-found: error
+      - name: Link the evidence in the run summary
+        env:
+          ARTIFACT_URL: ${{ steps.evidence.outputs.artifact-url }}
+        run: printf '## UI evidence\n\n[Download before.png, after.png, and capture details](%s)\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
