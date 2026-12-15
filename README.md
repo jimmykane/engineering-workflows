@@ -2,7 +2,7 @@
 
 **Give your coding agent a workflow from task brief to pull request.**
 
-Start with a clear brief, review the plan when the change needs approval, and get a PR that shows what changed, which checks ran, and how to verify the result. For UI changes, include matching before-and-after screenshots or a short recording. Use the same workflow with Codex, Claude Code, and Google Antigravity.
+Start with a clear brief, review the plan when the change needs approval, and get a PR that shows what changed, which checks ran, and how to verify the result. For UI changes, include matching before-and-after screenshots or a short recording. Use the same workflow with Codex, Claude Code, Google Antigravity, and Hermes Agent.
 
 [Quick start](#quick-start) · [See the example PR](https://github.com/jimmykane/engineering-workflows/pull/4#evidence) · [Latest release](https://github.com/jimmykane/engineering-workflows/releases/latest)
 
@@ -18,16 +18,16 @@ These screenshots from [PR #4](https://github.com/jimmykane/engineering-workflow
 
 ## Quick start
 
-You’ll need Node.js 22 and Git. Paste this into Codex, Claude Code, or Google Antigravity to install or update the skill in your personal profile. Use a personal install for public repositories.
+You’ll need Node.js 22 and Git. Paste this into Codex, Claude Code, Google Antigravity, or Hermes Agent to install or update the skill in your personal profile. Use a personal install for public repositories. For Hermes, choose a release that lists Hermes support and run the installer on the machine that runs the target profile.
 
-> Install Engineering Workflows for my current client from `https://github.com/jimmykane/engineering-workflows`. Use the release tag I give you or find the latest at `https://github.com/jimmykane/engineering-workflows/releases/latest`. Check out that tag in a separate directory and run its `scripts/sync.mjs` with Node.js 22 in `personal` mode, passing the release commit as `--ref`. Preview first, apply if the preview shows no conflicts, and verify the lockfile pin.
+> Install Engineering Workflows for my current client from `https://github.com/jimmykane/engineering-workflows`. Use the release tag I give you or find the latest at `https://github.com/jimmykane/engineering-workflows/releases/latest`. Check out that tag in a separate directory and run its `scripts/sync.mjs` with Node.js 22 in `personal` mode, passing the release commit as `--ref`. For Hermes, confirm the destination profile and use `--hermes-home` if it differs from the active profile. Preview first, apply if the preview shows no conflicts, and verify the lockfile pin.
 
 Open a fresh session and ask your agent to use `engineering-feature-delivery` with the [task brief](templates/task-brief.md). If your project has a pin, use its `feature-delivery` skill.
 
 <details>
 <summary>Run the installer yourself</summary>
 
-Copy the tag from the [latest published release](https://github.com/jimmykane/engineering-workflows/releases/latest) or choose an earlier release. Set `workflow_tag` to that tag and run this from the folder where you keep source checkouts. Replace `codex` with `claude` or `antigravity` if needed.
+Copy the tag from the [latest published release](https://github.com/jimmykane/engineering-workflows/releases/latest) or choose an earlier release. Set `workflow_tag` to that tag and run this from the folder where you keep source checkouts. Replace `codex` with `claude`, `antigravity`, or `hermes` as needed.
 
 ```bash
 workflow_tag="<release-tag>"
@@ -37,6 +37,17 @@ git clone --no-checkout https://github.com/jimmykane/engineering-workflows.git &
 ```
 
 Review the preview, then rerun the `node` command with `--apply` and open a fresh client session. [Codex discovery](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) · [Claude Code discovery](https://code.claude.com/docs/en/skills) · [Antigravity discovery](https://antigravity.google/docs/skills)
+
+### Hermes profiles
+
+The installer uses the absolute path in `HERMES_HOME` when set and otherwise uses the default Hermes home. To target a named profile from an ordinary shell, get its path with `hermes profile show <profile>` and pass that absolute path. For example, preview an install into a profile named `work` on macOS or Linux.
+
+```bash
+node engineering-workflows/scripts/sync.mjs personal --client hermes --ref "$workflow_tag" \
+  --hermes-home "$HOME/.hermes/profiles/work"
+```
+
+If the profile already has an unmanaged copy, add `--adopt-from <old-tag>` to the preview to verify it against the earlier release. Apply only after confirming the path and pin. If the files differ, move the entire existing directory outside Hermes’s skills folder for safekeeping, then preview a fresh install. After applying, open a fresh session in the same profile and look for `engineering-feature-delivery` in `/skills list`. [Hermes profiles](https://hermesagent.com/docs/user-guide/profiles) · [Hermes skill discovery](https://hermesagent.com/docs/user-guide/features/skills)
 
 </details>
 
@@ -135,6 +146,8 @@ node scripts/prepare-release.mjs --release-tag v0.3.0 > release-notes.md
 ```
 
 The command verifies GitHub checks on the selected commit, repeats install, upgrade, and rollback checks, and adds sanitized live pilot results to the notes. It tests `HEAD` by default. Pass `--candidate` with a commit SHA to test a specific revision already in the checkout. The pilot temporarily stages the candidate’s personal skill if your installed copy differs, then restores your copy.
+
+For changes to Hermes installation or discovery, also run the [Hermes profile pilot](evals/README.md#hermes-profile-pilot) and record its results in the notes.
 
 Review the notes, tag the commit reported by the command, push the tag, and publish the GitHub Release. Pin updates go through each adopter's normal review.
 
