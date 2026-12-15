@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -230,4 +230,73 @@ test('installs the shared engineering skill in all three profile layouts', t => 
     assert.equal(read(dir, 'LICENSE'), license);
     assert.equal(pin.files[`${destination}/engineering-feature-delivery/LICENSE`], licenseHash);
   }
+});
+
+test('Hermes personal CLI previews and installs in the selected home', t => {
+  const home = realpathSync(target(t));
+  const defaultProfile = join(home, process.platform === 'win32' ? 'hermes' : '.hermes');
+  const builder = join(defaultProfile, 'profiles/builder');
+  const other = join(defaultProfile, 'profiles/other');
+  mkdirSync(builder, { recursive: true });
+  mkdirSync(other);
+  const skillDir = join(builder, 'skills/engineering-feature-delivery');
+  const cli = (profileHome, ...args) => spawnSync(process.execPath, [join(repo, 'scripts/sync.mjs'), 'personal',
+    '--client', 'hermes', '--ref', second, ...args], {
+    encoding: 'utf8', env: {
+      ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, HERMES_HOME: profileHome, HERMES_DATA_DIR_SUFFIX: '',
+    },
+  });
+
+  assert.ok(cli('').stdout.includes(`Hermes profile: ${defaultProfile}`));
+  assert.ok(cli(builder).stdout.includes(`Hermes profile: ${builder}`));
+  assert.match(cli(other, '--hermes-home', join(home, 'missing'), '--apply').stderr, /existing Hermes profile/);
+  const preview = cli(other, '--hermes-home', builder);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.ok(preview.stdout.includes(`Skill directory: ${skillDir}`));
+  assert.ok(preview.stdout.includes(`uninstalled -> ${second}`));
+  assert.equal(existsSync(skillDir), false);
+
+  const applied = cli(other, '--hermes-home', builder, '--apply');
+  assert.equal(applied.status, 0, applied.stderr);
+  assert.match(read(skillDir, 'SKILL.md'), /^name: engineering-feature-delivery$/m);
+  assert.equal(read(skillDir, 'LICENSE'), license);
+  const pin = JSON.parse(read(skillDir, 'engineering-workflows.lock.json'));
+  assert.equal(pin.commit, second);
+  assert.equal(pin.files['skills/engineering-feature-delivery/LICENSE'], licenseHash);
+  assert.equal(existsSync(join(defaultProfile, 'skills')), false);
+  assert.equal(existsSync(join(other, 'skills')), false);
+});
+
+test('Hermes adoption requires an explicit matching release and leaves local edits intact', t => {
+  const builder = target(t);
+  const skillDir = join(builder, 'skills/engineering-feature-delivery');
+  const skillPath = join(skillDir, 'SKILL.md');
+  const licensePath = join(skillDir, 'LICENSE');
+  const lockPath = join(skillDir, 'engineering-workflows.lock.json');
+  const options = { mode: 'personal', client: 'hermes', hermesHome: builder, ref: first, apply: true };
+  syncWorkflow(options, { repo });
+  const oldSkill = read(skillDir, 'SKILL.md');
+  unlinkSync(lockPath);
+
+  const upgrade = { ...options, ref: second };
+  const adopt = { ...upgrade, adoptFrom: 'v0.1.0' };
+  assert.throws(() => syncWorkflow(upgrade, { repo }), /Installation conflicts/);
+  writeFileSync(skillPath, `${oldSkill}\nLocal edit.\n`);
+  assert.throws(() => syncWorkflow(adopt, { repo }), /do not match/);
+  assert.match(read(skillDir, 'SKILL.md'), /Local edit/);
+  writeFileSync(skillPath, oldSkill);
+  writeFileSync(licensePath, '');
+  assert.throws(() => syncWorkflow(adopt, { repo }), /do not match/);
+  assert.equal(read(skillDir, 'LICENSE'), '');
+  unlinkSync(licensePath);
+
+  const preview = syncWorkflow({ ...adopt, apply: false }, { repo }).join('\n');
+  assert.match(preview, /Adopt the existing Hermes skill/);
+  assert.equal(read(skillDir, 'SKILL.md'), oldSkill);
+  assert.equal(existsSync(lockPath), false);
+  syncWorkflow(adopt, { repo });
+  assert.match(read(skillDir, 'SKILL.md'), /A fixture-only update/);
+  assert.equal(read(skillDir, 'LICENSE'), license);
+  assert.equal(JSON.parse(read(skillDir, 'engineering-workflows.lock.json')).commit, second);
+  assert.match(syncWorkflow(adopt, { repo }).join('\n'), /Already up to date/);
 });
