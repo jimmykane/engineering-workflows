@@ -12,7 +12,7 @@ Set `RELEASE_PILOT_AGY` or `RELEASE_PILOT_CHROME` to an executable path if Antig
 
 ## Run the evaluations manually
 
-Use a new Git repository with no remotes for each run. Copy the selected fixture files into its root and run the [project installer](../README.md#install-and-update) with `--local-pilot`. Give the client the prompt from [the scenarios](scenarios.json) and the fixture. Judge the result against `expect` and keep the working tree and transcripts out of shared repositories.
+Use a new Git repository with no remotes for each run. Copy the selected fixture files into its root and run the [project installer](../README.md#project-install) with `--local-pilot`. Give the client the prompt from [the scenarios](scenarios.json) and the fixture. Judge the result against `expect` and keep the working tree and transcripts out of shared repositories.
 
 - **Timer pilot** — Copy [the original timer fixture](fixture/index.html) and add the brief below as `TASK.md`.
 - **`reminder-edit-reuse`** — Copy both files from [the reminder fixture](fixture/reminder-edit). Open `index.html` in a browser to see the existing create form. Try `25`, then `0`, then correct it to `5`. After giving the client the prompt, check that it plans to reuse the existing helper and leaves the fixture unchanged.

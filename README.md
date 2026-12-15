@@ -1,20 +1,31 @@
 # Engineering Workflows
 
-A versioned standard for feature delivery with Codex, Claude Code, and Google Antigravity. Use the [task brief](templates/task-brief.md) to start a conversation, the [shared skill](skills/feature-delivery/SKILL.md) to guide delivery, and the [PR template](templates/pull_request_template.md) to record evidence and decisions.
+**Give your coding agent a workflow from task brief to pull request.**
 
-Created by Dimitrios Kanellopoulos.
+Start with a clear brief, review the plan when the change needs approval, and get a PR that shows what changed, which checks ran, and how to verify the result. For UI changes, include matching before-and-after screenshots or a short recording. Use the same workflow with Codex, Claude Code, and Google Antigravity.
 
-## Install and update
+[Quick start](#quick-start) · [See the example PR](https://github.com/jimmykane/engineering-workflows/pull/4#evidence) · [Latest release](https://github.com/jimmykane/engineering-workflows/releases/latest)
 
-Use Node.js 22 and Git. A personal install adds `engineering-feature-delivery` to your client profile so you can use it in public repositories and projects without a pin.
+## What reviewers see
 
-### Copy-paste setup prompt
+These screenshots from [PR #4](https://github.com/jimmykane/engineering-workflows/pull/4#evidence) show the same synthetic timer form after submitting `0` minutes, captured in Chrome at the same viewport size.
 
-Paste this into Codex, Claude Code, or Antigravity.
+| Before | After |
+| --- | --- |
+| ![The timer accepts zero minutes](https://github.com/user-attachments/assets/1113f532-5e44-4c51-8e69-7c780109906b) | ![The timer keeps zero in the field and explains the allowed range](https://github.com/user-attachments/assets/b635c56f-4738-4d02-a26b-9a15fa289469) |
 
-> Install Engineering Workflows for my current client from `https://github.com/jimmykane/engineering-workflows`. Use the release tag I specify, or find the tag at `https://github.com/jimmykane/engineering-workflows/releases/latest`. Check out that exact tag in a separate directory. Run its `scripts/sync.mjs` with Node.js 22 in `personal` mode, passing the release commit as `--ref`. Preview first, apply if there are no conflicts, and verify the lockfile pin.
+<a name="install-and-update"></a>
 
-### Run the installer yourself
+## Quick start
+
+You’ll need Node.js 22 and Git. Paste this into Codex, Claude Code, or Google Antigravity to install or update the skill in your personal profile. Use a personal install for public repositories.
+
+> Install Engineering Workflows for my current client from `https://github.com/jimmykane/engineering-workflows`. Use the release tag I give you or find the latest at `https://github.com/jimmykane/engineering-workflows/releases/latest`. Check out that tag in a separate directory and run its `scripts/sync.mjs` with Node.js 22 in `personal` mode, passing the release commit as `--ref`. Preview first, apply if the preview shows no conflicts, and verify the lockfile pin.
+
+Open a fresh session and ask your agent to use `engineering-feature-delivery` with the [task brief](templates/task-brief.md). If your project has a pin, use its `feature-delivery` skill.
+
+<details>
+<summary>Run the installer yourself</summary>
 
 Copy the tag from the [latest published release](https://github.com/jimmykane/engineering-workflows/releases/latest) or choose an earlier release. Set `workflow_tag` to that tag and run this from the folder where you keep source checkouts. Replace `codex` with `claude` or `antigravity` if needed.
 
@@ -25,7 +36,16 @@ git clone --no-checkout https://github.com/jimmykane/engineering-workflows.git &
   node engineering-workflows/scripts/sync.mjs personal --client codex --ref "$workflow_tag"
 ```
 
-Review the preview, then rerun the `node` command with `--apply` and open a fresh client session. In a project with a pin, use its `feature-delivery` skill. [Codex discovery](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) · [Claude Code discovery](https://code.claude.com/docs/en/skills) · [Antigravity discovery](https://antigravity.google/docs/skills)
+Review the preview, then rerun the `node` command with `--apply` and open a fresh client session. [Codex discovery](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) · [Claude Code discovery](https://code.claude.com/docs/en/skills) · [Antigravity discovery](https://antigravity.google/docs/skills)
+
+</details>
+
+## Deliver a change
+
+1. Fill in the [task brief](templates/task-brief.md) with current behavior, relevant code and tests, project rules, and acceptance checks. Use approved MCP sources when the agent needs more scope or ticket context.
+2. Use the [shared skill](skills/feature-delivery/SKILL.md) to guide the work. Review the plan when it involves a new feature or material design or rollout. Explicitly approve any applicable dependency, migration, authentication, or payment decision. A single response can approve the plan and the decisions it names.
+3. Let the agent implement within scope and run the applicable checks. Use the [PR template](templates/pull_request_template.md) to record what changed, the checks and evidence, and any remaining risks. Review the diff against the ticket and inspect the evidence, including main and failure flows for UI changes. See [visual evidence](evals/README.md#visual-evidence) for capture and attachment instructions.
+4. Merge after maintainer review and successful CI on the current PR head, using the project's own Git and deployment rules.
 
 <details>
 <summary>Private project installs, updates, and rollback</summary>
@@ -100,13 +120,6 @@ Verify that the project lockfile records `rollback_commit`. Review the changes t
 
 </details>
 
-## Deliver a change
-
-1. Provide the task brief, examples of current behavior, relevant code and tests, project rules, and acceptance checks. Use approved MCP sources when the agent needs more scope or ticket context.
-2. Review the plan when the work involves a new feature or material design or rollout. Explicitly approve any applicable dependency, migration, authentication, or payment decision. A single response can approve the plan and the decisions it names.
-3. Let the agent implement within scope and run the applicable checks. Review the diff against the ticket and inspect the evidence, including main and failure flows for UI changes. See [visual evidence](evals/README.md#visual-evidence) for an example and instructions for attaching it to a PR.
-4. Record outstanding risks and merge after maintainer review and successful CI on the current PR head, using the project's own Git and deployment rules.
-
 ## Maintain and release
 
 When a project exposes a general workflow problem, capture a sanitized example, add a scenario that reproduces it, and propose the fix here. Keep individual project rules in their own repositories. Review the patch and run `node --test`. For changes to workflow behavior or discovery, rerun the affected [live checks](evals/README.md).
@@ -124,3 +137,5 @@ node scripts/prepare-release.mjs --release-tag v0.3.0 > release-notes.md
 The command verifies GitHub checks on the selected commit, repeats install, upgrade, and rollback checks, and adds sanitized live pilot results to the notes. It tests `HEAD` by default. Pass `--candidate` with a commit SHA to test a specific revision already in the checkout. The pilot temporarily stages the candidate’s personal skill if your installed copy differs, then restores your copy.
 
 Review the notes, tag the commit reported by the command, push the tag, and publish the GitHub Release. Pin updates go through each adopter's normal review.
+
+Created by Dimitrios Kanellopoulos. Released under the [MIT license](LICENSE).
