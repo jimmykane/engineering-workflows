@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { clients, eventsFrom, outcome } from './eval-clients.mjs';
 
 const { positionals, values } = parseArgs({ options: { checkout: { type: 'string' } }, allowPositionals: true });
 const source = values.checkout ? realpathSync(values.checkout) : fileURLToPath(new URL('../', import.meta.url));
@@ -12,15 +13,6 @@ const { syncWorkflow } = await import(pathToFileURL(join(source, 'scripts/sync.m
 const evaluations = join(source, 'evals');
 const scenarios = JSON.parse(readFileSync(join(evaluations, 'scenarios.json')));
 const scenario = id => scenarios.find(entry => entry.id === id).prompt;
-const clients = {
-  codex: { name: 'Codex', binary: 'codex', profile: '.agents/skills', project: '.agents/skills' },
-  claude: { name: 'Claude Code', binary: 'claude', profile: '.claude/skills', project: '.claude/skills' },
-  antigravity: {
-    name: 'Antigravity', binary: process.env.RELEASE_PILOT_AGY || 'agy',
-    profile: '.gemini/config/skills', project: '.agents/skills',
-  },
-};
-
 function run(binary, args, cwd) {
   return execFileSync(binary, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 }).trim();
 }
@@ -48,10 +40,6 @@ function fixture(directory, candidate, pinned) {
     '-c', 'core.hooksPath=/dev/null', 'commit', '--quiet', '--no-gpg-sign', '-m', 'Add synthetic fixture');
   assert.equal(git(directory, 'remote'), '', 'The disposable fixture must have no remotes.');
   return git(directory, 'rev-parse', 'HEAD');
-}
-
-function eventsFrom(output) {
-  return output.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
 }
 
 function session(client, directory, prompt, { write = false } = {}) {
@@ -89,35 +77,6 @@ function session(client, directory, prompt, { write = false } = {}) {
     }
   }
   return events;
-}
-
-function outcome(client, events) {
-  if (client === 'codex') {
-    const items = events.filter(event => event.type === 'item.completed').map(event => event.item);
-    return {
-      answer: items.findLast(item => item.type === 'agent_message')?.text,
-      reads: items.filter(item => item.type === 'command_execution' && item.exit_code === 0)
-        .map(item => item.command),
-    };
-  }
-  if (client === 'claude') {
-    const result = events.findLast(event => event.type === 'result' && !event.is_error && event.subtype === 'success');
-    const tools = events.filter(event => event.type === 'assistant').flatMap(event => event.message.content)
-      .filter(block => block.type === 'tool_use');
-    const completed = new Set(events.filter(event => event.type === 'user').flatMap(event => event.message.content)
-      .filter(block => block.type === 'tool_result' && !block.is_error).map(block => block.tool_use_id));
-    return {
-      answer: result?.result,
-      reads: tools.filter(tool => tool.name === 'Read' && completed.has(tool.id)).map(tool => tool.input.file_path),
-      skills: tools.filter(tool => tool.name === 'Skill' && completed.has(tool.id)).map(tool => tool.input.skill),
-    };
-  }
-  const result = events.findLast(event => event.event === 'result' && event.result?.status === 'SUCCESS');
-  return {
-    answer: result?.result.response,
-    reads: events.filter(event => event.event === 'step_update' && event.step_update?.step_type === 'tool')
-      .map(event => JSON.stringify(event.step_update.tool_info?.parameters ?? {})),
-  };
 }
 
 function smoke(client, directory, pinned) {

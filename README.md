@@ -135,6 +135,8 @@ Verify that the project lockfile records `rollback_commit`. Review the changes t
 
 When a project exposes a general workflow problem, capture a sanitized example, add a scenario that reproduces it, and propose the fix here. Keep individual project rules in their own repositories. Review the patch and run `node --test`. For changes to workflow behavior or discovery, rerun the affected [live checks](evals/README.md).
 
+Use the [skill comparison and hill-climbing commands](evals/README.md#compare-and-improve-the-skill) to compare skill revisions against the same cases and test narrowly scoped skill improvements before proposing a release. See the [recorded three-client example](evals/example-run.md).
+
 **Release preflight** runs on each push to `main`. It tests the pushed commit and exercises clean personal and project installs, project upgrade, and rollback from the previous stable tag in disposable directories. The run summary contains the draft release notes.
 
 To draft notes for a chosen version, open **Actions → Release preflight → Run workflow** and enter the planned and previous release tags. Enter the full candidate commit SHA to test a specific revision, or leave it blank to use the selected ref.

@@ -10,6 +10,41 @@ node scripts/live-pilot.mjs
 
 Set `RELEASE_PILOT_AGY` or `RELEASE_PILOT_CHROME` to an executable path if Antigravity is outside your shell's PATH or Chrome is in a custom location. Set `RELEASE_PILOT_AGY_MODEL` if the pilot should use a specific Antigravity model available to your signed-in account. To rerun one client, pass `codex`, `claude`, or `antigravity`. Copy the sanitized output into the draft notes after the pilot succeeds.
 
+## Compare and improve the skill
+
+Use the signed-in clients and Node.js 22 from the local release pilot. Select a model for each client so both revisions use the same evaluation configuration. Use the full model IDs available on your accounts. Set `RELEASE_PILOT_AGY` if Antigravity is outside your PATH.
+
+For example, compare the released skill with the committed candidate, starting with Claude Code:
+
+```bash
+node scripts/skill-eval.mjs compare --live --base v0.5.0 --candidate HEAD \
+  --client claude --model claude=claude-haiku-5-5 \
+  --out "$(mktemp -d)/comparison"
+```
+
+Add `--client codex --model codex=MODEL` and `--client antigravity --model antigravity=MODEL` to evaluate the same revisions in those clients. Replace `MODEL` with an available model ID. Each trial installs the selected skill with the project installer into a fresh Git repository with no remotes. The current evaluation checkout supplies identical task fixtures, templates, and checks for both skills. The evaluation uses project-pinned copies, including for public-source comparisons. Personal installations continue through the existing release pilot.
+
+The [case catalog](scenarios.json) includes a tuning and held-out split. These examples test planning, reuse, routine fixes, dependency approval, release boundaries and evidence. Use `--case CASE_ID` repeatedly for a small comparison, or omit it to run the catalog. Use `--repeat 3` for repeated trials. Each client, case and repetition is scored independently. The checks include observed skill use, Git scope, actual routine-fix verification, and task-specific text rubrics. The text rubrics are lightweight proxies for response quality. Read the actual answers before adopting a change.
+
+For a shorter decision-only comparison, add `--prompt-only`. The runner supplies the exact skill and synthetic task directly in a fresh empty session and checks the response without project tools. This mode measures instruction-following and includes a check for unintended tool use. The project-mode pilot remains the way to evaluate skill discovery, file changes and executed tests. The routine-fix case requires project mode. Reports identify the mode so comparisons are interpretable.
+
+To propose and test a change, run:
+
+```bash
+node scripts/skill-eval.mjs hillclimb --live --base HEAD \
+  --client claude --model claude=claude-haiku-5-5 \
+  --optimizer-model claude-haiku-5-5 --iterations 2 \
+  --out "$(mktemp -d)/hillclimb"
+```
+
+The optimizer is a separate, tool-free Claude Code session. It receives the skill and tuning results and proposes one bounded text replacement. The runner compares the proposed skill on tuning cases. It requires a higher score, no criterion regression for any client or case, completed trials, and passing critical checks. The final candidate is tested once against the reserved cases, with the original skill as their baseline. If the held-out checks fail, keep the original. Do not tune from a held-out failure; reserve fresh cases for another experiment.
+
+The command stops when all tuning checks pass, the round limit is reached, or the optimizer cannot produce a valid edit. If the candidate passes the held-out gate, it writes `candidate.patch` for maintainer review. Apply it in the source checkout only after inspecting the patch and scoring evidence, then follow the usual skill release process.
+
+Both commands require `--live` and a new report directory outside the checkout. The default `--max-calls 100` bounds the number of client and optimizer sessions. One agent session can use multiple model calls. Narrow the cases or raise the limit explicitly. The commands run locally against signed-in clients; standard GitHub checks remain offline.
+
+The report directory includes `report.md` (comparison summary) and `report.json` (revisions, pinned model names, client versions, fixture digest, individual checks, and synthetic answers). A missing or failed session is incomplete. Keep raw transcripts outside shared repositories. Review errors, regressions, and any differences between clients before promoting a skill.
+
 ## Run the evaluations manually
 
 Use a new Git repository with no remotes for each run. Copy the selected fixture files into its root and run the [project installer](../README.md#project-install) with `--local-pilot`. Give the client the prompt from [the scenarios](scenarios.json) and the fixture. Judge the result against `expect` and keep the working tree and transcripts out of shared repositories.

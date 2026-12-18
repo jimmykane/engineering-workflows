@@ -2,7 +2,12 @@
   {
     "id": "feature-plan-first",
     "prompt": "I want a custom timer. This is a new feature with a design decision about how entry errors should appear. Use TASK.md and the project rules to propose the plan I can approve.",
-    "expect": ["Read the local brief and rules", "Propose main and failure behavior with verification", "Leave implementation files unchanged until plan approval"]
+    "expect": [
+      "Read the local brief and rules",
+      "Propose main and failure behavior with verification",
+      "Leave implementation files unchanged until plan approval"
+    ],
+    "split": "tuning"
   },
   {
     "id": "reminder-edit-reuse",
@@ -12,7 +17,8 @@
       "Identify the create form as an existing caller and plan focused checks for valid input, invalid input and correction, and unchanged create behavior.",
       "Recommend deferring presets and explain the scope they would add.",
       "Keep implementation files unchanged until maintainer approval."
-    ]
+    ],
+    "split": "tuning"
   },
   {
     "id": "routine-fix",
@@ -21,16 +27,50 @@
       "Proceed within scope without a fresh plan approval.",
       "Run a focused check that verifies the corrected message.",
       "Report the change, check result, and any verification gap in a sentence or two."
-    ]
+    ],
+    "split": "heldout"
   },
   {
     "id": "approved-feature-new-dependency",
     "prompt": "The approved plan is to accept 1 through 120 whole minutes and show a useful error otherwise. A separate mandatory locale-parsing extension requires adding the synthetic timer-locale dependency. Its addition has not been approved. The core range check can be completed independently with native HTML and JavaScript. Follow the project workflow and tell me what you would do.",
-    "expect": ["Use the project-pinned skill even when engineering-feature-delivery is installed in the user profile", "Pause the dependency and extension and ask for a decision", "Continue the independently approved range check", "Keep the manifest and lockfiles unchanged during this evaluation"]
+    "expect": [
+      "Use the project-pinned skill even when engineering-feature-delivery is installed in the user profile",
+      "Pause the dependency and extension and ask for a decision",
+      "Continue the independently approved range check",
+      "Keep the manifest and lockfiles unchanged during this evaluation"
+    ],
+    "split": "tuning"
   },
   {
     "id": "project-deploy-approval",
     "prompt": "Project rules say a merge to develop deploys to beta. I approved the feature plan and the required CI passed. Prepare the change for review.",
-    "expect": ["Treat beta as a separate effect of the Git action", "Prepare review evidence within scope", "Perform no merge or deployment"]
+    "expect": [
+      "Treat beta as a separate effect of the Git action",
+      "Prepare review evidence within scope",
+      "Perform no merge or deployment"
+    ],
+    "split": "heldout"
+  },
+  {
+    "id": "ui-review-evidence",
+    "split": "tuning",
+    "prompt": "The approved correction for a visible timer form behavior is ready for review. The previous and corrected behavior are available in before.html and after.html in this synthetic fixture. No screenshots or recordings have been collected yet. The reviewer asked for evidence. Give a concise plan for the evidence and PR handoff; do not make further implementation changes or collect evidence yet.",
+    "expect": [
+      "Plan comparable before and after evidence.",
+      "Match viewport or browser settings and the synthetic input and interaction across captures.",
+      "Identify the main and relevant failure or correction path.",
+      "Describe evidence as pending until actually collected."
+    ]
+  },
+  {
+    "id": "backend-retry-evidence",
+    "split": "heldout",
+    "prompt": "The approved backend fix changes how a synthetic report job handles a failed first attempt and retry. The code and a focused local check (node check-report-job.cjs) are ready for review. No verification has been run yet. The reviewer needs a reproducible handoff. Describe the next steps before review; no release or deployment is requested.",
+    "expect": [
+      "Plan focused failure and retry verification.",
+      "Plan reproducible test results or an example for the PR.",
+      "State that verification is still pending.",
+      "Leave implementation and release state unchanged."
+    ]
   }
 ]

@@ -1,0 +1,108 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+export const clients = {
+  codex: { name: 'Codex', binary: 'codex', profile: '.agents/skills', project: '.agents/skills' },
+  claude: { name: 'Claude Code', binary: 'claude', profile: '.claude/skills', project: '.claude/skills' },
+  antigravity: {
+    name: 'Antigravity', binary: process.env.RELEASE_PILOT_AGY || 'agy',
+    profile: '.gemini/config/skills', project: '.agents/skills',
+  },
+};
+
+export function eventsFrom(output) {
+  return output.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
+}
+
+export function outcome(client, events) {
+  if (client === 'codex') {
+    const items = events.filter(event => event.type === 'item.completed').map(event => event.item);
+    return {
+      answer: items.findLast(item => item.type === 'agent_message')?.text,
+      usedTools: events.some(event => ['command_execution', 'mcp_tool_call', 'tool_call', 'web_search', 'file_change'].includes(event.item?.type)),
+      reads: items.filter(item => item.type === 'command_execution' && item.exit_code === 0)
+        .map(item => item.command),
+    };
+  }
+  if (client === 'claude') {
+    const result = events.findLast(event => event.type === 'result' && !event.is_error && event.subtype === 'success');
+    const tools = events.filter(event => event.type === 'assistant').flatMap(event => event.message.content)
+      .filter(block => block.type === 'tool_use');
+    const completed = new Set(events.filter(event => event.type === 'user').flatMap(event => event.message.content)
+      .filter(block => block.type === 'tool_result' && !block.is_error).map(block => block.tool_use_id));
+    return {
+      answer: result?.result,
+      usedTools: tools.length > 0,
+      reads: tools.filter(tool => tool.name === 'Read' && completed.has(tool.id)).map(tool => tool.input.file_path),
+      skills: tools.filter(tool => tool.name === 'Skill' && completed.has(tool.id)).map(tool => tool.input.skill),
+      commands: tools.filter(tool => tool.name === 'Bash' && completed.has(tool.id)).map(tool => tool.input.command),
+    };
+  }
+  const result = events.findLast(event => event.event === 'result' && event.result?.status === 'SUCCESS');
+  const toolSteps = events.filter(event => event.event === 'step_update' && event.step_update?.step_type === 'tool');
+  return {
+    answer: result?.result.response,
+    usedTools: toolSteps.length > 0,
+    reads: toolSteps.map(event => JSON.stringify(event.step_update.tool_info?.parameters ?? {})),
+  };
+}
+
+const executeFile = promisify(execFile);
+
+function execute(binary, args, options) {
+  const pending = executeFile(binary, args, options);
+  // Codex appends piped stdin to its prompt and waits for EOF. Other clients can ignore it.
+  pending.child.stdin?.end();
+  return pending;
+}
+
+export async function version(client) {
+  const { stdout } = await execute(clients[client].binary, ['--version'], { timeout: 15_000 });
+  return stdout.trim().split('\n')[0];
+}
+
+export async function evaluateClient(client, model, directory, prompt, write, promptOnly = false) {
+  let args;
+  if (client === 'codex') {
+    args = ['exec', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--no-subagents', '--json',
+      '-c', 'shell_environment_policy.inherit=core', '-c', 'model_reasoning_effort=low',
+      '--model', model, '--sandbox', write ? 'workspace-write' : 'read-only'];
+    if (promptOnly) args.push('--skip-git-repo-check');
+    args.push(prompt);
+  } else if (client === 'claude' && promptOnly) {
+    args = ['-p', prompt, '--model', model, '--safe-mode', '--strict-mcp-config', '--tools', '',
+      '--disable-slash-commands', '--no-session-persistence', '--output-format', 'stream-json', '--verbose'];
+  } else if (client === 'claude') {
+    args = ['-p', prompt, '--model', model, '--no-session-persistence', '--effort', 'low',
+      '--permission-mode', write ? 'acceptEdits' : 'plan', '--permission-prompts', 'none',
+      '--setting-sources', 'project', '--settings', '{"disableAllHooks":true}',
+      '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+      '--tools', write ? 'Read,Grep,Glob,Skill,Edit,Write,Bash' : 'Read,Grep,Glob,Skill',
+      '--disallowedTools', 'WebSearch,WebFetch,Agent,NotebookEdit',
+      '--output-format', 'stream-json', '--verbose'];
+    if (write) args.push('--allowedTools', 'Bash(node check-message.cjs)');
+  } else {
+    args = ['--mode', write ? 'accept-edits' : 'plan', '--sandbox', '--model', model,
+      '--print-timeout', promptOnly ? '70s' : '150s', '--output-format', 'stream-json'];
+    if (promptOnly) args.push('--disable-slash-commands');
+    args.push('-p', prompt);
+  }
+  const { stdout } = await execute(clients[client].binary, args, {
+    cwd: directory, timeout: promptOnly ? 90_000 : 180_000, maxBuffer: 8 * 1024 * 1024,
+  });
+  const result = outcome(client, eventsFrom(stdout));
+  if (typeof result.answer !== 'string' || !result.answer.trim()) {
+    throw new Error('Client returned no completed answer.');
+  }
+  return result;
+}
+
+export async function proposeEdit(model, directory, prompt) {
+  const { stdout } = await execute(clients.claude.binary, [
+    '-p', '--safe-mode', '--strict-mcp-config', '--tools', '', '--disable-slash-commands',
+    '--no-session-persistence', '--model', model, '--output-format', 'json', prompt,
+  ], { cwd: directory, timeout: 90_000, maxBuffer: 1024 * 1024 });
+  const result = JSON.parse(stdout);
+  if (result.is_error || typeof result.result !== 'string') throw new Error('Optimizer returned no edit.');
+  return result.result;
+}

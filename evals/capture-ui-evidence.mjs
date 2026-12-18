@@ -5,14 +5,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { original, improved, error } from './ui-fixture.mjs';
 
 const { values } = parseArgs({ options: { output: { type: 'string' } } });
 assert.ok(values.output, 'Provide --output with a directory for the evidence.');
 const output = resolve(values.output);
-const readFixture = path => readFileSync(new URL(`./fixture/${path}`, import.meta.url), 'utf8');
-const original = readFixture('index.html');
-const validator = readFixture('reminder-edit/parse-whole-minutes.js');
-const error = 'Enter a whole number from 1 to 120.';
 const width = 760;
 const height = 280;
 const defaultChrome = process.platform === 'darwin'
@@ -20,21 +17,6 @@ const defaultChrome = process.platform === 'darwin'
   : 'google-chrome';
 const chrome = process.env.RELEASE_PILOT_CHROME || defaultChrome;
 
-const improved = `${original}
-<script>
-${validator}
-const inlineError = document.createElement('p');
-inlineError.id = 'minutes-error';
-inlineError.setAttribute('role', 'alert');
-form.append(inlineError);
-minutes.setAttribute('aria-describedby', inlineError.id);
-form.addEventListener('submit', () => {
-  const invalid = parseWholeMinutes(minutes.value) === null;
-  minutes.setAttribute('aria-invalid', String(invalid));
-  inlineError.textContent = invalid ? ${JSON.stringify(error)} : '';
-  if (invalid) status.textContent = '';
-});
-</script>`;
 
 function capture(scratch, name, html, expectedStatus, expectedError) {
   const page = join(scratch, `${name}.html`);

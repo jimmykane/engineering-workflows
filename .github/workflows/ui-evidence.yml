@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/ui-evidence.yml'
       - 'evals/capture-ui-evidence.mjs'
+      - 'evals/ui-fixture.mjs'
       - 'evals/fixture/index.html'
       - 'evals/fixture/reminder-edit/parse-whole-minutes.js'
       - 'skills/feature-delivery/SKILL.md'
