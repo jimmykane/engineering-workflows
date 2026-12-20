@@ -96,7 +96,7 @@ test('rejects invalid dispatches, foreign or closed PRs, and untrusted history',
   assert.equal((await resolveRevisions({ ...history, GITHUB_SHA: head }, dir)).candidate, head);
 });
 
-function simulation(alter = () => {}) {
+function simulation(alter = () => {}, wait = async () => {}) {
   const requests = [];
   const send = async (url, init) => {
     assert.equal(init.redirect, 'error');
@@ -113,6 +113,7 @@ function simulation(alter = () => {}) {
       'POST ': session,
       ['GET /' + id]: session,
       ['GET /' + id + '/turns']: { data: [turn], has_more: false },
+      ['GET /' + id + '/turns/turn']: turn,
       ['GET /' + id + '/items']: { data: [message], has_more: false },
       ['DELETE /' + id]: { id, deleted: true },
     };
@@ -122,7 +123,7 @@ function simulation(alter = () => {}) {
     alter(key, payload);
     return Response.json(payload);
   };
-  return { requests, evaluate: agentsClient('synthetic-only', '123', { send, wait: async () => {} }) };
+  return { requests, evaluate: agentsClient('synthetic-only', '123', { send, wait }) };
 }
 
 test('two capped sessions use trusted scoring and display only fixed labels, scores and usage', async t => {
@@ -157,12 +158,71 @@ test('rejects a missing, larger or networked sandbox on creation and on later po
   }
 });
 
+test('an idle session can still have a pending turn, which must finish before grading', async () => {
+  const calls = [];
+  let reads = 0;
+  const { requests, evaluate } = simulation((key, reply) => {
+    calls.push(key);
+    if (key.endsWith('/turns')) reply.data[0].status = reads ? 'in_progress' : 'queued';
+    if (key.endsWith('/turns/turn')) {
+      if (++reads === 1) reply.status = 'in_progress';
+      else reply.usage.output_tokens = 20;
+    }
+  });
+  const result = await evaluate('test');
+  assert.equal(result.metrics.tokens.output, 20);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(calls, ['POST ', 'GET /session_1/turns', 'GET /session_1/turns/turn', 'GET /session_1',
+    'GET /session_1/turns', 'GET /session_1/turns/turn', 'GET /session_1/items', 'DELETE /session_1']);
+});
+
+test('a different, failed or blocked turn never supplies a score', async () => {
+  for (const change of [{ session_id: 'other' }, { subagent_id: 'child' }, { status: 'failed' }, { status: 'cancelled' },
+    { status: 'waiting' }, { status: 'unknown' }, { error: { code: 'synthetic' } }]) {
+    for (const stage of ['list', 'retrieve']) {
+      const calls = [];
+      const { evaluate } = simulation((key, reply) => {
+        calls.push(key);
+        if (key.endsWith('/turns')) Object.assign(reply.data[0], stage === 'list' ? change : { status: 'in_progress' });
+        if (key.endsWith('/turns/turn')) Object.assign(reply, change);
+      });
+      await assert.rejects(evaluate('test'), /Incomplete Agents API turn/);
+      assert.equal(calls.some(key => key.endsWith('/items')), false);
+      assert.equal(calls.at(-1), 'DELETE /session_1');
+      if (stage === 'list') assert.equal(calls.length, 3);
+    }
+  }
+});
+
+test('pending turns stay bound to the first ID and the original timeout', async t => {
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  for (const mode of ['changed detail', 'changed list', 'timeout']) {
+    let polls = 0;
+    const { evaluate, requests } = simulation((key, reply) => {
+      if (key.endsWith('/turns')) {
+        if (mode === 'changed list' && polls) reply.data[0].id = 'replacement';
+        else reply.data[0].status = 'in_progress';
+      }
+      if (key.endsWith('/turns/turn')) {
+        if (mode === 'changed detail') reply.id = 'replacement';
+        else reply.status = 'in_progress';
+      }
+    }, async () => {
+      assert.equal(++polls, 1);
+      if (mode === 'timeout') now += 6 * 60_000;
+    });
+    await assert.rejects(evaluate('test'), mode === 'timeout' ? /timed out/ : /Incomplete Agents API turn/);
+    assert.equal(requests.length, 1);
+  }
+});
+
 test('missing authentication, incomplete evidence or budget mismatch cannot produce a score', async () => {
   assert.throws(() => agentsClient('', '123'), /Missing protected key/);
   for (const alter of [
     (key, reply) => { if (key === 'POST ') reply.spend_control.limit = 200; },
     (key, reply) => { if (key.endsWith('/items')) reply.has_more = true; },
-    (key, reply) => { if (key.endsWith('/turns')) reply.data[0].status = 'in_progress'; },
+    (key, reply) => { if (key.endsWith('/turns')) reply.data.push({ ...reply.data[0], id: 'extra' }); },
     (key, reply) => { if (key.startsWith('DELETE')) reply.deleted = false; },
   ]) await assert.rejects(simulation(alter).evaluate('test'));
 });
