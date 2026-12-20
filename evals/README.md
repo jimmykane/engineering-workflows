@@ -4,6 +4,8 @@
 
 Run `node --test` from the checkout with Node.js 22. The tests include a completed reminder feature with a change approved during implementation. A passing PR body records the parser, success and correction behavior, the change to inline feedback and its reason, plus accurate verification status. Tests also remove each part and check that scoring fails. The live Codex release pilot checks the same three plan headings in the actual timer handoff.
 
+To reproduce the release preflight, check out a candidate newer than v0.8.0 with that tag available locally and run `node scripts/release-preflight.mjs --candidate "$(git rev-parse HEAD)" --previous-tag v0.8.0`. Expect clean personal and project installs, personal upgrade and rollback for all three clients with unchanged pins during previews, and project upgrade and rollback to pass. The check installs the previous release using its own installer, then uses the candidate installer for the update and rollback. Use v0.2.0 or a newer baseline for personal upgrade and rollback because v0.1.0 used a different personal skill directory.
+
 Standard checks run `node scripts/guidance.mjs BASE HEAD` against the common ancestor and candidate. For example, after checking out a candidate with a change to the PR template, run `node scripts/guidance.mjs v0.6.0 HEAD`. Expect `feature-pr-plan` for the template. The check reads committed skill and starter Markdown as text. It rejects unmapped files, non-regular files and changes that leave the rendered case unchanged. To add guidance, register its path and a decision rubric in the [guidance mapping](../scripts/guidance.mjs) and [grader](../scripts/skill-eval.mjs). The check measures coverage. A live comparison measures behavior.
 
 ## Manual GitHub comparison

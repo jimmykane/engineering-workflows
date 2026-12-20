@@ -1,14 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { clients } from './clients.mjs';
 
-export const clients = {
-  codex: { name: 'Codex', binary: 'codex', profile: '.agents/skills', project: '.agents/skills' },
-  claude: { name: 'Claude Code', binary: 'claude', profile: '.claude/skills', project: '.claude/skills' },
-  antigravity: {
-    name: 'Antigravity', binary: process.env.RELEASE_PILOT_AGY || 'agy',
-    profile: '.gemini/config/skills', project: '.agents/skills',
-  },
-};
+export { clients };
 
 export function eventsFrom(output) {
   return output.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));

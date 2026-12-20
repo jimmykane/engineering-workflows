@@ -192,7 +192,7 @@ function runPilot(client, candidate) {
 try {
   const [client] = positionals;
   assert.ok(positionals.length <= 1, 'Pass at most one client.');
-  assert.ok(!client || Object.hasOwn(clients, client), 'Choose codex, claude, or antigravity, or omit the client to run all three.');
+  assert.ok(!client || Object.hasOwn(clients, client), `Choose ${Object.keys(clients).join(', ')}, or omit the client to run all supported clients.`);
   assert.equal(status(source), '', 'Check out a clean release candidate before running the live pilot.');
   const candidate = git(source, 'rev-parse', 'HEAD');
   console.log(`## Live pilot\n\n- Candidate commit \`${candidate}\`.`);

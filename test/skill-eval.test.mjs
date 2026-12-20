@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +8,21 @@ import { test } from 'node:test';
 import { applyProposal, compareRows, grade } from '../scripts/skill-eval.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+
+test('skill evaluation rejects unsupported clients before creating a report', t => {
+  const temp = mkdtempSync(join(tmpdir(), 'engineering-eval-client-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const out = join(temp, 'report');
+  for (const client of ['unknown-client', 'toString', '__proto__']) {
+    const result = spawnSync(process.execPath, ['scripts/skill-eval.mjs', 'compare', '--live',
+      '--base', 'HEAD', '--candidate', 'HEAD', '--client', client, '--model', `${client}=fixture`, '--out', out], {
+      cwd: root, encoding: 'utf8',
+    });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /Choose one or more distinct clients: codex, claude, antigravity/);
+    assert.equal(existsSync(out), false);
+  }
+});
 
 function row(checks, options = {}) {
   return { client: 'codex', case: 'ui-review-evidence', repetition: 1,

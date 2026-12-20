@@ -5,10 +5,10 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { clients } from './clients.mjs';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
 const repo = 'jimmykane/engineering-workflows';
-const profiles = { codex: '.agents/skills', claude: '.claude/skills', antigravity: '.gemini/config/skills' };
 
 function run(binary, args, cwd, showProgress = false) {
   return execFileSync(binary, args, {
@@ -113,7 +113,7 @@ async function main(signal) {
     assert.ok(notes.includes(`- Candidate commit \`${candidate}\`.`), 'Expected preflight notes for the candidate commit.');
     const { syncWorkflow } = await import(pathToFileURL(join(checkout, 'scripts/sync.mjs')).href);
     const home = realpathSync(homedir());
-    const results = await Promise.allSettled(Object.entries(profiles).map(async ([client, root]) => {
+    const results = await Promise.allSettled(Object.entries(clients).map(async ([client, { profile: root }]) => {
       const path = join(root, 'engineering-feature-delivery');
       syncWorkflow({ mode: 'personal', client, ref: candidate, apply: true }, { profile: scratch });
       signal.throwIfAborted();

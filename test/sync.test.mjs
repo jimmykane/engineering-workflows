@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -40,7 +40,7 @@ function commit(directory, message) {
 }
 
 init(repo);
-for (const path of ['scripts/sync.mjs', skill, ...templates]) {
+for (const path of ['scripts/sync.mjs', 'scripts/clients.mjs', skill, ...templates]) {
   const dest = join(repo, path);
   mkdirSync(dirname(dest), { recursive: true });
   copyFileSync(join(root, path), dest);
@@ -223,11 +223,42 @@ test('installs the shared engineering skill in all three profile layouts', t => 
     assert.match(read(dir, 'SKILL.md'), /use the project copy/);
     assert.equal(JSON.parse(read(dir, 'engineering-workflows.lock.json')).commit, first);
     assert.equal(existsSync(join(dir, 'LICENSE')), false);
+    const initialSkill = read(dir, 'SKILL.md');
+    const initialPin = read(dir, 'engineering-workflows.lock.json');
 
+    syncWorkflow({ ...options, ref: second }, { profile, repo });
+    assert.equal(read(dir, 'SKILL.md'), initialSkill);
+    assert.equal(read(dir, 'engineering-workflows.lock.json'), initialPin);
     syncWorkflow({ ...options, ref: second, apply: true }, { profile, repo });
     const pin = JSON.parse(read(dir, 'engineering-workflows.lock.json'));
     assert.equal(pin.commit, second);
+    assert.match(read(dir, 'SKILL.md'), /A fixture-only update/);
     assert.equal(read(dir, 'LICENSE'), license);
     assert.equal(pin.files[`${destination}/engineering-feature-delivery/LICENSE`], licenseHash);
+
+    syncWorkflow({ ...options, apply: true }, { profile, repo });
+    assert.equal(read(dir, 'SKILL.md'), initialSkill);
+    assert.equal(read(dir, 'engineering-workflows.lock.json'), initialPin);
+    assert.equal(existsSync(join(dir, 'LICENSE')), false);
   }
+});
+
+test('personal CLI rejects unsupported clients and options without writing to the profile', t => {
+  const profile = join(fixtures, t.name.replace(/\W+/g, '-'));
+  mkdirSync(profile);
+  const cli = (...args) => spawnSync(process.execPath, [join(repo, 'scripts/sync.mjs'), 'personal',
+    '--ref', second, '--apply', ...args], {
+    encoding: 'utf8', env: { ...process.env, HOME: profile, USERPROFILE: profile },
+  });
+
+  for (const client of ['unknown-client', 'toString', '__proto__']) {
+    const result = cli('--client', client);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--client <codex\|claude\|antigravity>/);
+    assert.deepEqual(readdirSync(profile), []);
+  }
+  const result = cli('--client', 'codex', '--unknown-option');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Unknown option/);
+  assert.deepEqual(readdirSync(profile), []);
 });

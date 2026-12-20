@@ -6,17 +6,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { clients } from './clients.mjs';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
 const skillSource = 'skills/feature-delivery/SKILL.md';
 const projectSkills = ['.agents/skills/feature-delivery/SKILL.md', '.claude/skills/feature-delivery/SKILL.md'];
 const projectLock = '.agents/engineering-workflows.lock.json';
 const projectStarters = ['AGENTS.md', 'CLAUDE.md', '.github/pull_request_template.md'];
-const personalRoots = {
-  codex: '.agents/skills',
-  claude: '.claude/skills',
-  antigravity: '.gemini/config/skills',
-};
+const clientNames = Object.values(clients).map(({ name }) => name).join(', ');
 
 function run(command, args, cwd) {
   return execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
@@ -49,20 +46,45 @@ function verifyPin(directory, lockPath, skillPaths, release) {
   }
 }
 
+function verifyPersonal(profile, directory, release) {
+  const skillPath = `${directory}/SKILL.md`;
+  assert.match(readFileSync(join(profile, skillPath), 'utf8'), /^name: engineering-feature-delivery$/m);
+  verifyPin(profile, `${directory}/engineering-workflows.lock.json`, [skillPath], release);
+}
+
 async function checkPersonal(profile, release) {
   mkdirSync(profile);
   const installer = pathToFileURL(join(release.directory, 'scripts/sync.mjs')).href;
   const { syncWorkflow } = await import(installer);
 
-  for (const [client, root] of Object.entries(personalRoots)) {
+  for (const [client, { profile: root }] of Object.entries(clients)) {
     const directory = `${root}/engineering-feature-delivery`;
     const options = { mode: 'personal', client, ref: release.commit };
     syncWorkflow(options, { profile });
     assert.ok(!existsSync(join(profile, directory)), `The ${client} preview must leave its profile untouched.`);
     syncWorkflow({ ...options, apply: true }, { profile });
-    const skillPath = `${directory}/SKILL.md`;
-    assert.match(readFileSync(join(profile, skillPath), 'utf8'), /^name: engineering-feature-delivery$/m);
-    verifyPin(profile, `${directory}/engineering-workflows.lock.json`, [skillPath], release);
+    verifyPersonal(profile, directory, release);
+  }
+}
+
+async function checkPersonalUpgrade(profile, previous, candidate) {
+  await checkPersonal(profile, previous);
+  const { syncWorkflow } = await import(pathToFileURL(join(candidate.directory, 'scripts/sync.mjs')).href);
+
+  for (const [client, { profile: root }] of Object.entries(clients)) {
+    const directory = `${root}/engineering-feature-delivery`;
+    const lockPath = join(profile, directory, 'engineering-workflows.lock.json');
+    const originalPin = readFileSync(lockPath);
+    for (const [from, to] of [[previous, candidate], [candidate, previous]]) {
+      const before = readFileSync(lockPath);
+      const options = { mode: 'personal', client, ref: to.commit };
+      syncWorkflow(options, { profile });
+      assert.deepEqual(readFileSync(lockPath), before, `The ${client} preview must preserve the pin.`);
+      verifyPersonal(profile, directory, from);
+      syncWorkflow({ ...options, apply: true }, { profile });
+      verifyPersonal(profile, directory, to);
+    }
+    assert.deepEqual(readFileSync(lockPath), originalPin, `The ${client} rollback must restore the original pin and checksums.`);
   }
 }
 
@@ -126,6 +148,7 @@ async function main() {
   const candidate = { directory: join(scratch, 'candidate'), commit: candidateCommit };
   const previous = { directory: join(scratch, 'previous'), commit: previousCommit };
   const profile = join(scratch, 'profile');
+  const upgradeProfile = join(scratch, 'upgrade-profile');
   const freshProject = join(scratch, 'fresh-project');
   const upgradeProject = join(scratch, 'upgrade-project');
 
@@ -147,6 +170,13 @@ async function main() {
     installProject(freshProject, candidate, candidate, true);
     verifyProject(freshProject, candidate);
     for (const path of projectStarters) assert.ok(existsSync(join(freshProject, path)), `Missing ${path}.`);
+
+    // v0.1.0 used a different personal skill name and directory.
+    const personalUpgrade = previousTag !== 'v0.1.0';
+    if (personalUpgrade) {
+      console.error(`Checking personal upgrade and rollback against ${previousTag}`);
+      await checkPersonalUpgrade(upgradeProfile, previous, candidate);
+    }
 
     console.error(`Checking project upgrade from ${previousTag}`);
     initProject(upgradeProject);
@@ -179,7 +209,10 @@ async function main() {
       `- Candidate commit \`${candidate.commit}\`.`,
       `- Previous release ${escapeMarkdown(previousTag)} at \`${previous.commit}\`.`,
       `- ${passed[1]} automated tests passed on Node.js ${process.versions.node}.`,
-      '- Clean personal installs passed for Codex, Claude Code, and Antigravity.',
+      `- Clean personal installs passed for ${clientNames}.`,
+      personalUpgrade
+        ? `- Personal upgrade and rollback passed for ${clientNames} using ${escapeMarkdown(previousTag)}.`
+        : '- Personal upgrade and rollback require the current skill layout introduced in v0.2.0.',
       '- Clean project install, project upgrade, and project rollback passed in disposable checkouts.',
       '',
       '## Maintainer review',

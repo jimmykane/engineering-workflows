@@ -449,8 +449,8 @@ function configFrom(argv) {
     throw new Error(usage);
   }
   const selectedClients = values.client ?? [];
-  if (!selectedClients.length || new Set(selectedClients).size !== selectedClients.length || selectedClients.some(client => !clients[client])) {
-    throw new Error('Choose one or more distinct clients: codex, claude, antigravity.');
+  if (!selectedClients.length || new Set(selectedClients).size !== selectedClients.length || selectedClients.some(client => !Object.hasOwn(clients, client))) {
+    throw new Error(`Choose one or more distinct clients: ${Object.keys(clients).join(', ')}.`);
   }
   const models = {};
   for (const spec of values.model ?? []) {
@@ -476,7 +476,7 @@ function configFrom(argv) {
   const local = relative(realpathSync(root), join(realpathSync(dirname(out)), basename(out)));
   if ((!isAbsolute(local) && local !== '..' && !local.startsWith('..' + sep)) || existsSync(out)) throw new Error('Use a new report directory outside this checkout.');
   const inputs = ['scripts/check-pr-plan/index.mjs', 'LICENSE', 'templates/AGENTS.md', 'templates/pull_request_template.md', 'evals/README.md',
-    'evals/scenarios.json', 'evals/ui-fixture.mjs', 'scripts/skill-eval.mjs', 'scripts/eval-clients.mjs', 'scripts/sync.mjs'];
+    'evals/scenarios.json', 'evals/ui-fixture.mjs', 'scripts/skill-eval.mjs', 'scripts/eval-clients.mjs', 'scripts/clients.mjs', 'scripts/sync.mjs'];
   for (const entry of readdirSync(join(root, 'evals/fixture'), { recursive: true, withFileTypes: true })) {
     if (entry.isFile()) inputs.push(relative(root, join(entry.parentPath, entry.name)));
   }

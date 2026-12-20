@@ -8,26 +8,21 @@ import { homedir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { clients } from './clients.mjs';
 
 const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
 const sourceId = 'jimmykane/engineering-workflows';
 const skillSource = 'skills/feature-delivery/SKILL.md';
 const licenseName = 'LICENSE';
-const projectSkill = '.agents/skills/feature-delivery/SKILL.md';
-const claudeSkill = '.claude/skills/feature-delivery/SKILL.md';
+const projectSkills = [...new Set(Object.values(clients).map(({ project }) => `${project}/feature-delivery/SKILL.md`))];
 const projectLock = '.agents/engineering-workflows.lock.json';
 const userSkillName = 'engineering-feature-delivery';
-const clientSkillRoots = {
-  codex: '.agents/skills',
-  claude: '.claude/skills',
-  antigravity: '.gemini/config/skills',
-};
 const fullCommit = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const digest = /^(?:[0-9a-f]{64})$/;
 const usage = `Usage (preview unless --apply is given)
   node scripts/sync.mjs project --target <git-root> --ref <tag-or-full-commit> [--apply]
   node scripts/sync.mjs project --target <disposable-local-git-root> --local-pilot --ref <tag-or-full-commit> [--apply]
-  node scripts/sync.mjs personal --client <codex|claude|antigravity> --ref <tag-or-full-commit> [--apply]`;
+  node scripts/sync.mjs personal --client <${Object.keys(clients).join('|')}> --ref <tag-or-full-commit> [--apply]`;
 
 function git(root, ...args) {
   return execFileSync('git', ['-C', root, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -134,7 +129,7 @@ function prepare({ root, repo, commit, userDir, localPilot }) {
   const readSource = path => git(repo, 'cat-file', 'blob', `${commit}:${path}`);
   const sourceSkill = readSource(skillSource);
   const skill = userDir ? userSkill(sourceSkill) : sourceSkill;
-  const skillPaths = userDir ? [`${userDir}/SKILL.md`] : [projectSkill, claudeSkill];
+  const skillPaths = userDir ? [`${userDir}/SKILL.md`] : projectSkills;
   const licensePaths = skillPaths.map(path => `${dirname(path)}/${licenseName}`);
   const license = git(repo, 'ls-tree', '--name-only', commit, '--', licenseName).length
     ? readSource(licenseName)
@@ -223,10 +218,10 @@ function writeChanges(root, changes) {
 }
 
 export function syncWorkflow({ mode, ref, target, client, apply, localPilot }, { repo = sourceRoot, profile = homedir() } = {}) {
-  if (!ref || (mode === 'project' ? !target || client : mode !== 'personal' || target || localPilot || !Object.hasOwn(clientSkillRoots, client))) {
+  if (!ref || (mode === 'project' ? !target || client : mode !== 'personal' || target || localPilot || !Object.hasOwn(clients, client))) {
     throw new Error(usage);
   }
-  const userDir = mode === 'personal' ? `${clientSkillRoots[client]}/${userSkillName}` : undefined;
+  const userDir = mode === 'personal' ? `${clients[client].profile}/${userSkillName}` : undefined;
   const root = realpathSync(userDir ? profile : target);
   if (!userDir) verifyProject(root, localPilot);
   const config = { root, repo, commit: commitFor(repo, ref), userDir, localPilot };

@@ -132,7 +132,7 @@ When a project exposes a general workflow problem, capture a sanitized example, 
 
 Use the [skill comparison and hill-climbing commands](evals/README.md#compare-and-improve-the-skill) to compare skill revisions against the same cases and test narrowly scoped skill improvements before proposing a release. See the [recorded three-client example](evals/example-run.md).
 
-**Release preflight** runs on each push to `main`. It tests the pushed commit and exercises clean personal and project installs, project upgrade, and rollback from the previous stable tag in disposable directories. The run summary contains the draft release notes.
+**Release preflight** runs on each push to `main`. It tests the pushed commit and exercises clean installs, upgrades and rollbacks for personal and project installations from the previous stable tag in disposable directories. Personal upgrade and rollback checks use releases with the current personal skill layout, introduced in v0.2.0. The run summary contains the draft release notes.
 
 To draft notes for a chosen version, open **Actions → Release preflight → Run workflow** and enter the planned and previous release tags. Enter the full candidate commit SHA to test a specific revision, or leave it blank to use the selected ref.
 
