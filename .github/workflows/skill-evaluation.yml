@@ -1,0 +1,109 @@
+name: Codex skill evaluation
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Open PR into main. Leave both SHAs blank.
+        type: string
+      baseline_sha:
+        description: Before commit on main when comparing history
+        type: string
+      candidate_sha:
+        description: After commit on main when comparing history
+        type: string
+      workflow_case:
+        description: Decision to compare
+        type: choice
+        required: true
+        default: feature-pr-plan
+        options:
+          - feature-pr-plan
+          - feature-plan-first
+          - reminder-edit-reuse
+          - approved-feature-new-dependency
+          - project-deploy-approval
+          - ui-review-evidence
+          - backend-retry-evidence
+
+concurrency:
+  group: codex-skill-evaluation
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  BASELINE: ${{ inputs.baseline_sha }}
+  CANDIDATE: ${{ inputs.candidate_sha }}
+  PR_NUMBER: ${{ inputs.pr_number }}
+  CASE_ID: ${{ inputs.workflow_case }}
+
+jobs:
+  plan:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.run_attempt == 1 &&
+      github.repository == 'jimmykane/engineering-workflows' &&
+      github.ref == 'refs/heads/main' && github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      revisions: ${{ steps.plan.outputs.revisions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Pin the revisions for owner review
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/revisions.mjs plan
+
+  evaluate:
+    needs: plan
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.run_attempt == 1 &&
+      github.repository == 'jimmykane/engineering-workflows' &&
+      github.ref == 'refs/heads/main' && github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    name: ${{ inputs.workflow_case }} at ${{ fromJSON(needs.plan.outputs.revisions).candidate }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: workflow-evaluation
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Recheck the approved comparison
+        id: verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_PLAN: ${{ needs.plan.outputs.revisions }}
+        run: node scripts/revisions.mjs verify
+
+      - name: Compare one case with two tool-free sessions
+        env:
+          BASELINE: ${{ steps.verified.outputs.baseline }}
+          CANDIDATE: ${{ steps.verified.outputs.candidate }}
+          OPENAI_API_KEY: ${{ secrets.WORKFLOW_EVAL_CODEX_API_KEY }}
+        run: node scripts/hosted-eval.mjs

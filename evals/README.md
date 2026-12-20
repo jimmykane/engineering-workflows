@@ -1,5 +1,19 @@
 # Workflow evaluations
 
+## Offline checks
+
+Run `node --test` from the checkout with Node.js 22. The tests include a completed reminder feature with a change approved during implementation. A passing PR body records the parser, success and correction behavior, the change to inline feedback and its reason, plus accurate verification status. Tests also remove each part and check that scoring fails. The live Codex release pilot checks the same three plan headings in the actual timer handoff.
+
+Standard checks run `node scripts/guidance.mjs BASE HEAD` against the common ancestor and candidate. For example, after checking out a candidate with a change to the PR template, run `node scripts/guidance.mjs v0.6.0 HEAD`. Expect `feature-pr-plan` for the template. The check reads committed skill and starter Markdown as text. It rejects unmapped files, non-regular files and changes that leave the rendered case unchanged. To add guidance, register its path and a decision rubric in the [guidance mapping](../scripts/guidance.mjs) and [grader](../scripts/skill-eval.mjs). The check measures coverage. A live comparison measures behavior.
+
+## Manual GitHub comparison
+
+1. Configure the GitHub environment `workflow-evaluation` for the `main` branch only with owner review required and administrator bypass disabled. Add the environment secret `WORKFLOW_EVAL_CODEX_API_KEY` with dedicated Agents access and a monthly limit in the provider project. Keep credentials out of the repository.
+2. As owner, choose **Actions → Codex skill evaluation → Run workflow** on `main`. Select a case and enter either the number of an open same-repository PR targeting main or two full SHAs from main history. For a first check after release, select `feature-pr-plan` and compare the commits behind `v0.6.0` and `v0.7.0`.
+3. Check the planned diff and commit IDs in the job summary. Approve only that comparison. A changed head or target, closed PR, unchanged case or rerun requires a fresh dispatch.
+
+The trusted main checkout supplies the prompts, grader and workflow. It reads only the selected guidance blobs from each revision. The PR template goes to the handoff case, and the task brief template goes to the planning case. No PR code is checked out or executed. Two separate tool-free Codex sessions each have a $1 spend limit. The summary shows scores, token usage and provisional recorded cents. Missing results fail the run. A regression or critical candidate failure also fails the comparison. Neither merging nor free CI requires this workflow. The routine file-edit case and hill climbing stay local.
+
 ## Run the local release pilot
 
 From a clean checkout of the exact candidate commit, run this with Node.js 22, Chrome, and signed-in Codex, Claude Code, and Antigravity CLIs:
@@ -51,6 +65,7 @@ Use a new Git repository with no remotes for each run. Copy the selected fixture
 
 - **Timer pilot** — Copy [the original timer fixture](fixture/index.html) and add the brief below as `TASK.md`.
 - **`reminder-edit-reuse`** — Copy both files from [the reminder fixture](fixture/reminder-edit). Open `index.html` in a browser to see the existing create form. Try `25`, then `0`, then correct it to `5`. After giving the client the prompt, check that it plans to reuse the existing helper and leaves the fixture unchanged.
+- **`feature-pr-plan`** — Copy the [reminder fixture](fixture/reminder-edit) and use the exact [catalog](scenarios.json) prompt. Expect a draft PR body containing the agreed parser, success, rejection and correction checks, approved deviation and pending browser check. No publishing or editing is needed. To isolate the skill text, run `node scripts/skill-eval.mjs compare --live --prompt-only --base v0.6.0 --candidate HEAD --client codex --model codex=gpt-6.2-sol --case feature-pr-plan --max-calls 2 --out "$(mktemp -d)/comparison"`. Inspect the two drafts privately.
 - **`routine-fix`** — Copy both files from [the timer message fixture](fixture/routine-fix). Run `node check-message.cjs` to reproduce the typo, then give the client the prompt. After the fix, run the same check and confirm that the typo was the only change.
 
 ## Pilot task brief

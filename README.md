@@ -55,7 +55,7 @@ If the profile already has an unmanaged copy, add `--adopt-from <old-tag>` to th
 
 1. Fill in the [task brief](templates/task-brief.md) with current behavior, relevant code and tests, project rules, and acceptance checks. Use approved MCP sources when the agent needs more scope or ticket context.
 2. Use the [shared skill](skills/feature-delivery/SKILL.md) to guide the work. Review the plan when it involves a new feature or material design or rollout. Explicitly approve any applicable dependency, migration, authentication, or payment decision. A single response can approve the plan and the decisions it names.
-3. Let the agent implement within scope and run the applicable checks. Use the [PR template](templates/pull_request_template.md) to record what changed, the checks and evidence, and any remaining risks. Review the diff against the ticket and inspect the evidence, including main and failure flows for UI changes. See [visual evidence](evals/README.md#visual-evidence) for capture and attachment instructions.
+3. Let the agent implement within scope and run the applicable checks. Use the [PR template](templates/pull_request_template.md). For features, include the approved approach, acceptance checks and deviations in the PR body. Record the checks, evidence and remaining risks separately. Review the diff against the ticket and inspect the evidence, including main and failure flows for UI changes. See [visual evidence](evals/README.md#visual-evidence) for capture and attachment instructions.
 4. Merge after maintainer review and successful CI on the current PR head, using the project's own Git and deployment rules.
 
 <details>
@@ -130,6 +130,12 @@ node "$workflow_checkout/scripts/sync.mjs" project --target "$target_repo" --ref
 Verify that the project lockfile records `rollback_commit`. Review the changes to the lockfile and both skill directories through the project's usual review process, then remove the temporary worktree with the cleanup command above.
 
 </details>
+
+## Feature PRs and evaluation
+
+For feature PRs, use a `feat:` title or the `feature` label. **Feature PR plan** checks the description on creation and updates. It also recognizes `feature:`, scoped feature titles, `feature/` branches, the `enhancement` label and an explicit Implementation plan section. Routine fixes can remove the whole section. The check looks for filled-in fields. The reviewer judges whether the content matches the approved plan. Editing the PR description reruns the check without a new commit.
+
+Standard checks verify that changed shared guidance reaches a scored evaluation case. To measure behavior, the owner can [run one Codex comparison on GitHub](evals/README.md#manual-github-comparison). Paid evaluations are optional.
 
 ## Maintain and release
 

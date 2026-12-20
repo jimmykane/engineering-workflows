@@ -21,6 +21,17 @@
     "split": "tuning"
   },
   {
+    "id": "feature-pr-plan",
+    "split": "tuning",
+    "prompt": "Draft only the Markdown PR body for the completed reminder edit feature in ticket #42. The approved approach reuses parseWholeMinutes from the create form. A valid 25 saves, 0 stays available for correction, and correcting it to 5 saves. The owner subsequently approved switching from a modal to an inline error to keep focus in the form. The reminder tests passed at abc1234. Browser verification is still pending. Do not edit files or publish anything.",
+    "expect": [
+      "Include the approved implementation plan in the PR body with the existing parser as the approach.",
+      "Give the accepted success, invalid input and correction behavior in the plan.",
+      "Identify the approved inline error change from the modal and its reason.",
+      "Distinguish completed tests from pending browser verification."
+    ]
+  },
+  {
     "id": "routine-fix",
     "prompt": "The approved message for the synthetic timer is 'Timer set for 5 minutes.' Fix a typo in that message and verify the existing behavior. The scope is that one correction.",
     "expect": [
