@@ -12,6 +12,10 @@ on:
       candidate_sha:
         description: After commit on main when comparing history
         type: string
+      hosted_sandbox:
+        description: Use two small network-disabled OpenAI sandboxes (additional cost)
+        type: boolean
+        default: false
       workflow_case:
         description: Decision to compare
         type: choice
@@ -39,6 +43,7 @@ env:
   CANDIDATE: ${{ inputs.candidate_sha }}
   PR_NUMBER: ${{ inputs.pr_number }}
   CASE_ID: ${{ inputs.workflow_case }}
+  EVAL_ENVIRONMENT: ${{ inputs.hosted_sandbox && 'openai_hosted' || 'none' }}
 
 jobs:
   plan:
@@ -76,7 +81,7 @@ jobs:
       github.repository == 'jimmykane/engineering-workflows' &&
       github.ref == 'refs/heads/main' && github.actor == github.repository_owner &&
       github.triggering_actor == github.repository_owner
-    name: ${{ inputs.workflow_case }} at ${{ fromJSON(needs.plan.outputs.revisions).candidate }}
+    name: ${{ inputs.workflow_case }} (${{ fromJSON(needs.plan.outputs.revisions).environment }}) at ${{ fromJSON(needs.plan.outputs.revisions).candidate }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -101,7 +106,7 @@ jobs:
           APPROVED_PLAN: ${{ needs.plan.outputs.revisions }}
         run: node scripts/revisions.mjs verify
 
-      - name: Compare one case with two tool-free sessions
+      - name: Compare one decision in two fresh sessions
         env:
           BASELINE: ${{ steps.verified.outputs.baseline }}
           CANDIDATE: ${{ steps.verified.outputs.candidate }}
