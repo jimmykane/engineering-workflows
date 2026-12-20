@@ -85,26 +85,6 @@ Apply the project pin and install the shared `engineering-feature-delivery` skil
 
 Preview and apply an update between two local candidate commits and confirm that the recorded pin advances only on apply. Use the same candidate commit for the release smoke tests. Record results with the commit, client versions, discovery, observed decisions, and any open gaps. Save sanitized summaries only.
 
-## Hermes profile pilot
-
-Run from a clean candidate checkout with Git, Node.js 22, Hermes, and the `v0.2.0` tag available locally. Create a disposable profile and seed it with only the old personal skill file to reproduce a manual install without a lockfile.
-
-```bash
-candidate="$(git rev-parse HEAD)"
-pilot="$(mktemp -d)"
-test_profile="$pilot/profiles/engineering-test"
-skill_dir="skills/engineering-feature-delivery"
-mkdir -p "$pilot/legacy" "$test_profile/$skill_dir"
-printf '{}\n' > "$test_profile/config.yaml"
-node scripts/sync.mjs personal --client hermes --hermes-home "$pilot/legacy" --ref v0.2.0 --apply
-cp "$pilot/legacy/$skill_dir/SKILL.md" "$test_profile/$skill_dir/SKILL.md"
-node scripts/sync.mjs personal --client hermes --hermes-home "$test_profile" --ref "$candidate" --adopt-from v0.2.0
-```
-
-The preview should report the disposable profile directory, the old and new commits, and the adoption. Check that the copied skill still matches the old file and the lockfile is absent. Rerun the last installer command with `--apply`. Check that the new lockfile pins the candidate, that `LICENSE` is present, and that `HERMES_HOME="$test_profile" hermes skills list --source local` lists `engineering-feature-delivery`.
-
-For a signed-in smoke test, use a fresh session in the intended Hermes profile. From a disposable checkout with no project pin, copy the [timer fixture](fixture/index.html) and the [pilot brief](#pilot-task-brief) into `index.html` and `TASK.md`. Give Hermes the `feature-plan-first` prompt from [the scenarios](scenarios.json). Check the tool activity for `skill_view` of `engineering-feature-delivery` and confirm Hermes proposes a plan and leaves the fixture unchanged. Record the candidate commit, Hermes version, and observed result without including the conversation transcript.
-
 ## Visual evidence
 
 For a visible change, replay the same steps before and after using matching browser settings and synthetic or sanitized data. Attach the key frames inline in the PR. Use a short clip when reviewers need to see motion or several steps. Link the relevant [Actions artifact](https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts) for the full files and reproduction details.

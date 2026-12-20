@@ -16,7 +16,6 @@ const personalRoots = {
   codex: '.agents/skills',
   claude: '.claude/skills',
   antigravity: '.gemini/config/skills',
-  hermes: 'skills',
 };
 
 function run(command, args, cwd) {
@@ -51,21 +50,19 @@ function verifyPin(directory, lockPath, skillPaths, release) {
 }
 
 async function checkPersonal(profile, release) {
+  mkdirSync(profile);
   const installer = pathToFileURL(join(release.directory, 'scripts/sync.mjs')).href;
   const { syncWorkflow } = await import(installer);
 
   for (const [client, root] of Object.entries(personalRoots)) {
-    const hermesHome = client === 'hermes' ? join(profile, '.hermes/profiles/engineering-test') : undefined;
-    const installHome = hermesHome ?? profile;
-    mkdirSync(installHome, { recursive: true });
     const directory = `${root}/engineering-feature-delivery`;
-    const options = { mode: 'personal', client, ref: release.commit, hermesHome };
+    const options = { mode: 'personal', client, ref: release.commit };
     syncWorkflow(options, { profile });
-    assert.ok(!existsSync(join(installHome, directory)), `The ${client} preview must leave its profile untouched.`);
+    assert.ok(!existsSync(join(profile, directory)), `The ${client} preview must leave its profile untouched.`);
     syncWorkflow({ ...options, apply: true }, { profile });
     const skillPath = `${directory}/SKILL.md`;
-    assert.match(readFileSync(join(installHome, skillPath), 'utf8'), /^name: engineering-feature-delivery$/m);
-    verifyPin(installHome, `${directory}/engineering-workflows.lock.json`, [skillPath], release);
+    assert.match(readFileSync(join(profile, skillPath), 'utf8'), /^name: engineering-feature-delivery$/m);
+    verifyPin(profile, `${directory}/engineering-workflows.lock.json`, [skillPath], release);
   }
 }
 
@@ -182,7 +179,7 @@ async function main() {
       `- Candidate commit \`${candidate.commit}\`.`,
       `- Previous release ${escapeMarkdown(previousTag)} at \`${previous.commit}\`.`,
       `- ${passed[1]} automated tests passed on Node.js ${process.versions.node}.`,
-      '- Clean personal installs passed for Codex, Claude Code, Antigravity, and Hermes.',
+      '- Clean personal installs passed for Codex, Claude Code, and Antigravity.',
       '- Clean project install, project upgrade, and project rollback passed in disposable checkouts.',
       '',
       '## Maintainer review',

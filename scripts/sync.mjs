@@ -2,10 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync,
-  statSync, unlinkSync, writeFileSync,
+  unlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -21,15 +21,13 @@ const clientSkillRoots = {
   codex: '.agents/skills',
   claude: '.claude/skills',
   antigravity: '.gemini/config/skills',
-  hermes: 'skills',
 };
 const fullCommit = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const digest = /^(?:[0-9a-f]{64})$/;
 const usage = `Usage (preview unless --apply is given)
   node scripts/sync.mjs project --target <git-root> --ref <tag-or-full-commit> [--apply]
   node scripts/sync.mjs project --target <disposable-local-git-root> --local-pilot --ref <tag-or-full-commit> [--apply]
-  node scripts/sync.mjs personal --client <codex|claude|antigravity> --ref <tag-or-full-commit> [--apply]
-  node scripts/sync.mjs personal --client hermes --ref <tag-or-full-commit> [--hermes-home <absolute-path>] [--adopt-from <tag-or-full-commit>] [--apply]`;
+  node scripts/sync.mjs personal --client <codex|claude|antigravity> --ref <tag-or-full-commit> [--apply]`;
 
 function git(root, ...args) {
   return execFileSync('git', ['-C', root, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -132,49 +130,26 @@ function userSkill(body) {
     .replace('# Feature delivery\n', '# Feature delivery\n\nCheck for a project feature-delivery pin before using this shared workflow. If present, use the project copy and its local rules for this task.\n'));
 }
 
-function defaultHermesHome(profile) {
-  const suffix = process.env.HERMES_DATA_DIR_SUFFIX ?? '';
-  if (process.platform !== 'win32') return join(profile, `.hermes${suffix}`);
-  const localAppData = process.env.LOCALAPPDATA?.trim() || join(profile, 'AppData', 'Local');
-  return join(localAppData, `hermes${suffix}`);
-}
-
-function prepare({ root, repo, commit, userDir, localPilot, adoptCommit }) {
-  const readSource = (path, revision = commit) => git(repo, 'cat-file', 'blob', `${revision}:${path}`);
-  const readLicense = revision => git(repo, 'ls-tree', '--name-only', revision, '--', licenseName).length
-    ? readSource(licenseName, revision)
-    : undefined;
+function prepare({ root, repo, commit, userDir, localPilot }) {
+  const readSource = path => git(repo, 'cat-file', 'blob', `${commit}:${path}`);
   const sourceSkill = readSource(skillSource);
   const skill = userDir ? userSkill(sourceSkill) : sourceSkill;
   const skillPaths = userDir ? [`${userDir}/SKILL.md`] : [projectSkill, claudeSkill];
   const licensePaths = skillPaths.map(path => `${dirname(path)}/${licenseName}`);
-  const license = readLicense(commit);
+  const license = git(repo, 'ls-tree', '--name-only', commit, '--', licenseName).length
+    ? readSource(licenseName)
+    : undefined;
   const managed = [
     ...skillPaths.map(path => [path, skill]),
     ...licensePaths.map(path => [path, license]),
   ];
   const lockPath = userDir ? `${userDir}/engineering-workflows.lock.json` : projectLock;
   const beforeLock = fileAt(root, lockPath);
-  let previous = manifest(beforeLock, skillPaths, licensePaths);
+  const previous = manifest(beforeLock, skillPaths, licensePaths);
   const files = {};
   const changes = [];
   const messages = [];
   const conflicts = [];
-
-  if (!previous && adoptCommit) {
-    const [skillPath] = skillPaths;
-    const [licensePath] = licensePaths;
-    const oldSkill = fileAt(root, skillPath);
-    const oldLicense = fileAt(root, licensePath);
-    const releaseSkill = userSkill(readSource(skillSource, adoptCommit));
-    const releaseLicense = oldLicense && readLicense(adoptCommit);
-    if (!oldSkill?.equals(releaseSkill) || (oldLicense && !releaseLicense?.equals(oldLicense))) {
-      throw new Error(`Existing Hermes files in ${join(root, userDir)} do not match ${adoptCommit}. Back up the entire skill directory outside Hermes’s skills folder before retrying without --adopt-from.`);
-    }
-    previous = { commit: adoptCommit, files: { [skillPath]: sha(oldSkill) } };
-    if (oldLicense) previous.files[licensePath] = sha(oldLicense);
-    messages.push(`Adopt the existing Hermes skill from ${adoptCommit}.`);
-  }
 
   for (const [path, content] of managed) {
     const priorHash = previous?.files[path];
@@ -247,25 +222,16 @@ function writeChanges(root, changes) {
   }
 }
 
-export function syncWorkflow({ mode, ref, target, client, apply, localPilot, hermesHome, adoptFrom }, { repo = sourceRoot, profile = homedir() } = {}) {
-  const hermes = mode === 'personal' && client === 'hermes';
-  if (!ref || (mode === 'project' ? !target || client : mode !== 'personal' || target || localPilot || !Object.hasOwn(clientSkillRoots, client)) ||
-      (!hermes && (hermesHome !== undefined || adoptFrom !== undefined)) || adoptFrom === '') {
+export function syncWorkflow({ mode, ref, target, client, apply, localPilot }, { repo = sourceRoot, profile = homedir() } = {}) {
+  if (!ref || (mode === 'project' ? !target || client : mode !== 'personal' || target || localPilot || !Object.hasOwn(clientSkillRoots, client))) {
     throw new Error(usage);
   }
   const userDir = mode === 'personal' ? `${clientSkillRoots[client]}/${userSkillName}` : undefined;
-  const home = hermes ? hermesHome ?? (process.env.HERMES_HOME?.trim() || defaultHermesHome(profile)) : profile;
-  if (hermes && (!isAbsolute(home) || !statSync(home, { throwIfNoEntry: false })?.isDirectory())) {
-    throw new Error('Choose an existing Hermes profile with an absolute --hermes-home path. See hermes profile show.');
-  }
-  const root = realpathSync(userDir ? home : target);
+  const root = realpathSync(userDir ? profile : target);
   if (!userDir) verifyProject(root, localPilot);
-  const destination = hermes ? [`Hermes profile: ${root}`, `Skill directory: ${join(root, userDir)}`] : [];
-  const config = {
-    root, repo, commit: commitFor(repo, ref), userDir, localPilot, adoptCommit: adoptFrom && commitFor(repo, adoptFrom),
-  };
+  const config = { root, repo, commit: commitFor(repo, ref), userDir, localPilot };
   const preview = prepare(config);
-  if (!apply || !preview.changes.length) return [...destination, ...preview.messages];
+  if (!apply || !preview.changes.length) return preview.messages;
 
   const mutex = join(root, `${preview.lockPath}.installing`);
   mkdirSync(dirname(mutex), { recursive: true, mode: 0o700 });
@@ -278,8 +244,7 @@ export function syncWorkflow({ mode, ref, target, client, apply, localPilot, her
   try {
     const prepared = prepare(config);
     writeChanges(root, prepared.changes);
-    return [...destination, ...prepared.messages, hermes ? 'Applied. Open a fresh Hermes session.' :
-      'Applied. Review any project changes with git diff and git status.'];
+    return [...prepared.messages, 'Applied. Review any project changes with git diff and git status.'];
   } finally {
     rmdirSync(mutex);
   }
@@ -294,10 +259,8 @@ if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[
       const { values } = parseArgs({ args, options: {
         ref: { type: 'string' }, target: { type: 'string' }, client: { type: 'string' },
         apply: { type: 'boolean' }, 'local-pilot': { type: 'boolean' },
-        'hermes-home': { type: 'string' }, 'adopt-from': { type: 'string' },
       } });
-      console.log(syncWorkflow({ mode, ...values, localPilot: values['local-pilot'],
-        hermesHome: values['hermes-home'], adoptFrom: values['adopt-from'] }).join('\n'));
+      console.log(syncWorkflow({ mode, ...values, localPilot: values['local-pilot'] }).join('\n'));
     }
   } catch (error) {
     console.error(error.message);
