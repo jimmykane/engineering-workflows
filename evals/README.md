@@ -12,7 +12,9 @@ Standard checks run `node scripts/guidance.mjs BASE HEAD` against the common anc
 2. As owner, choose **Actions → Codex skill evaluation → Run workflow** on `main`. Select a case and enter either the number of an open same-repository PR targeting main or two full SHAs from main history. For a first check after release, select `feature-pr-plan` and compare the commits behind `v0.6.0` and `v0.7.0`.
 3. Check the planned diff and commit IDs in the job summary. Approve only that comparison. A changed head or target, closed PR, unchanged case or rerun requires a fresh dispatch.
 
-The trusted main checkout supplies the prompts, grader and workflow. It reads only the selected guidance blobs from each revision. The PR template goes to the handoff case, and the task brief template goes to the planning case. No PR code is checked out or executed. Two separate tool-free Codex sessions each have a $1 spend limit. The summary shows scores, token usage and provisional recorded cents. Missing results fail the run. A regression or critical candidate failure also fails the comparison. Neither merging nor free CI requires this workflow. The routine file-edit case and hill climbing stay local.
+The trusted main checkout supplies the prompts, grader and workflow. It reads only the selected guidance blobs from each revision. The PR template goes to the handoff case, and the task brief template goes to the planning case. No PR code is checked out or executed. Each revision gets a fresh small OpenAI sandbox with outbound networking disabled and a $1 session spend limit. Sandbox charges apply. The grader still checks that Codex answered from the prompt alone. The summary shows scores, token usage and provisional recorded cents. Missing results fail the run. A regression or critical candidate failure also fails the comparison. Neither merging nor free CI requires this workflow. The routine file-edit case and hill climbing stay local.
+
+Run `node --test test/hosted-eval.test.mjs` with Node.js 22 to verify the setup offline. The simulated sessions must reject a missing, larger or networked sandbox before scoring.
 
 ## Run the local release pilot
 

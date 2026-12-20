@@ -21,7 +21,8 @@ function identifier(value) {
 function requestBody(prompt, metadata) {
   return {
     agent: { model: hostedModel, tools: [], multi_agent: { enabled: false } },
-    environment: { type: 'none' }, input: prompt, metadata, stream: false, spend_control: { limit: sessionCents },
+    environment: { type: 'openai_hosted', container_size: 'small', network: { access: 'disabled' } },
+    input: prompt, metadata, stream: false, spend_control: { limit: sessionCents },
   };
 }
 
@@ -104,7 +105,8 @@ export function agentsClient(key, runId, { send = fetch, wait = delay } = {}) {
 
       for (;;) {
         requireValue(session.id === created.id && session.agent?.model === hostedModel
-          && session.spend_control?.limit === sessionCents && session.environment?.type === 'none',
+          && session.spend_control?.limit === sessionCents && session.environment?.type === 'openai_hosted'
+          && session.environment.container_size === 'small' && session.environment.network?.access === 'disabled',
           'Agents API configuration mismatch');
         requireValue(['in_progress', 'idle'].includes(session.status), 'Agents API session failed, blocked or over budget');
 

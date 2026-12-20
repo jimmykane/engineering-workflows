@@ -107,8 +107,11 @@ function simulation(alter = () => {}) {
     const turn = { id: 'turn', session_id: id, subagent_id: null, status: 'completed', usage: { input_tokens: 80, output_tokens: 12 } };
     const message = { type: 'message', role: 'assistant', phase: 'final_answer', status: 'completed', turn_id: turn.id,
       content: [{ type: 'output_text', text: 'Private synthetic answer' }] };
+    const session = { id, status: 'idle', agent: { model: hostedModel }, spend_control: { limit: 100, consumed: 3 },
+      environment: { type: 'openai_hosted', container_size: 'small', network: { access: 'disabled' } } };
     const replies = {
-      'POST ': { id, status: 'idle', agent: { model: hostedModel }, environment: { type: 'none' }, spend_control: { limit: 100, consumed: 3 } },
+      'POST ': session,
+      ['GET /' + id]: session,
       ['GET /' + id + '/turns']: { data: [turn], has_more: false },
       ['GET /' + id + '/items']: { data: [message], has_more: false },
       ['DELETE /' + id]: { id, deleted: true },
@@ -119,7 +122,7 @@ function simulation(alter = () => {}) {
     alter(key, payload);
     return Response.json(payload);
   };
-  return { requests, evaluate: agentsClient('synthetic-only', '123', { send }) };
+  return { requests, evaluate: agentsClient('synthetic-only', '123', { send, wait: async () => {} }) };
 }
 
 test('two capped sessions use trusted scoring and display only fixed labels, scores and usage', async t => {
@@ -132,7 +135,7 @@ test('two capped sessions use trusted scoring and display only fixed labels, sco
   assert.equal(requests.length, 2);
   assert.deepEqual(requests.map(body => body.metadata.side), ['before', 'after']);
   for (const body of requests) {
-    assert.deepEqual(body.environment, { type: 'none' });
+    assert.deepEqual(body.environment, { type: 'openai_hosted', container_size: 'small', network: { access: 'disabled' } });
     assert.deepEqual(body.agent.tools, []);
     assert.equal(body.spend_control.limit, 100);
   }
@@ -140,6 +143,18 @@ test('two capped sessions use trusted scoring and display only fixed labels, sco
   assert.doesNotMatch(summary.join('\n'), /New PR template|synthetic-only|Private synthetic|session_/);
   assert.match(summary.join('\n'), /80 \| — \| 12 \| 3/);
   await assert.rejects(evaluate('third call'), /Unsupported/);
+});
+
+test('rejects a missing, larger or networked sandbox on creation and on later polls', async () => {
+  for (const change of [{ type: 'none' }, { container_size: 'medium' }, { network: { access: 'enabled' } }, { network: null }]) {
+    for (const stage of ['POST ', 'GET /session_1']) {
+      const { evaluate } = simulation((key, reply) => {
+        if (key === 'POST ') reply.status = 'in_progress';
+        if (key === stage) Object.assign(reply.environment, change);
+      });
+      await assert.rejects(evaluate('test'), /configuration mismatch/);
+    }
+  }
 });
 
 test('missing authentication, incomplete evidence or budget mismatch cannot produce a score', async () => {
