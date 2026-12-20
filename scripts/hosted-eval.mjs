@@ -14,7 +14,7 @@ export async function compare(input, directory, evaluate, publish) {
   assert.ok(prompts[0] !== prompts[1], 'No guidance changed for the selected case.');
   const rows = [];
   publish([
-    '## Codex comparison · ' + id + ' · ' + hostedModel + ' · ' + input.EVAL_ENVIRONMENT, '',
+    '## Codex comparison · ' + id + ' · ' + hostedModel, '',
     '| Side | Revision | Score | Input | Cached | Output | Recorded US cents |',
     '| --- | --- | ---: | ---: | ---: | ---: | ---: |',
   ].join('\n'));
@@ -40,8 +40,7 @@ export async function compare(input, directory, evaluate, publish) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const publish = text => appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n');
   try {
-    const run = agentsClient(process.env.OPENAI_API_KEY, process.env.GITHUB_RUN_ID, { environment: process.env.EVAL_ENVIRONMENT });
-    delete process.env.OPENAI_API_KEY;
+    const run = agentsClient(process.env.OPENAI_API_KEY, process.env.GITHUB_RUN_ID);
     const result = await compare(process.env, process.cwd(), run, publish);
     publish(result.preserved ? '\nNo regression or critical candidate failure.' : '\nRegression or critical candidate failure.');
     if (!result.preserved) process.exitCode = 1;

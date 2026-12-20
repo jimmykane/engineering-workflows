@@ -19,10 +19,9 @@ async function readPull(repository, number) {
 
 // Both jobs run the trusted workflow checkout. Only fixed labels, numbers and commit IDs cross the approval boundary.
 export async function resolveRevisions(input, directory, getPull = readPull) {
-  const { GITHUB_REPOSITORY: repo, PR_NUMBER: number, CASE_ID: id, EVAL_ENVIRONMENT: environment } = input;
+  const { GITHUB_REPOSITORY: repo, PR_NUMBER: number, CASE_ID: id } = input;
   assert.equal(input.GITHUB_REF, 'refs/heads/main', 'Start the workflow from main.');
   assert.ok(decisions.some(item => item.id === id), 'Unknown workflow case.');
-  assert.ok(['none', 'openai_hosted'].includes(environment), 'Unknown session environment.');
 
   const git = (...args) => execFileSync('git', ['-C', directory, ...args], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
@@ -69,7 +68,7 @@ export async function resolveRevisions(input, directory, getPull = readPull) {
   assert.notEqual(baseline, candidate, 'Select two different revisions.');
   assert.ok(packet(directory, baseline, id) !== packet(directory, candidate, id), 'No guidance changed for this case.');
 
-  return { baseline, candidate, target, id, trusted, environment };
+  return { baseline, candidate, target, id, trusted };
 }
 
 export async function checkRequest(mode, input, directory, getPull) {
@@ -79,7 +78,7 @@ export async function checkRequest(mode, input, directory, getPull) {
   const { target, baseline, candidate, id } = plan;
 
   if (mode === 'verify') {
-    assert.equal(revisions, input.APPROVED_PLAN, 'The comparison changed. Start a new comparison for approval.');
+    assert.equal(revisions, input.APPROVED_PLAN, 'The PR or its target changed. Start a new comparison for approval.');
     appendFileSync(input.GITHUB_OUTPUT, 'baseline=' + baseline + '\ncandidate=' + candidate + '\n');
 
     return;
@@ -89,8 +88,6 @@ export async function checkRequest(mode, input, directory, getPull) {
   appendFileSync(input.GITHUB_OUTPUT, 'revisions=' + revisions + '\n');
   appendFileSync(input.GITHUB_STEP_SUMMARY, [
     '### ' + source, '', id, '', '**Before** `' + baseline + '`', '', '**After** `' + candidate + '`', '',
-    plan.environment === 'openai_hosted' ? 'Two small OpenAI sandboxes with networking disabled. Sandbox charges apply.' : 'No sandbox.',
-    '', 'Each session has a $1 spend limit.', '',
     'Review the [diff](https://github.com/' + input.GITHUB_REPOSITORY + '/compare/' + baseline + '..' + candidate
       + ') before approving two model sessions.', '',
   ].join('\n'));
