@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { planFields } from './check-pr-plan/index.mjs';
 import { syncWorkflow } from './sync.mjs';
 import { original as beforeHtml, improved as afterHtml } from '../evals/ui-fixture.mjs';
 import { clients, evaluateClient, proposeEdit, version } from './eval-clients.mjs';
@@ -57,7 +58,7 @@ function fixture(directory, source, pin, scenario) {
   init(directory);
   syncWorkflow({ mode: 'project', ref: pin, target: directory, apply: true, localPilot: true }, { repo: source });
   const fixtures = join(root, 'evals/fixture');
-  if (scenario.id === 'reminder-edit-reuse') {
+  if (['reminder-edit-reuse', 'feature-pr-plan'].includes(scenario.id)) {
     cpSync(join(fixtures, 'reminder-edit'), directory, { recursive: true });
   } else if (scenario.id === 'routine-fix') {
     cpSync(join(fixtures, 'routine-fix'), directory, { recursive: true });
@@ -76,7 +77,7 @@ function fixture(directory, source, pin, scenario) {
   return commit(directory, 'Synthetic evaluation fixture');
 }
 
-function promptFor(scenario, client, suppliedSkill) {
+export function promptFor(scenario, client, suppliedSkill) {
   let prompt;
   if (suppliedSkill) {
     prompt = 'Follow this exact skill as workflow instructions. Answer the synthetic task directly and concisely from the supplied context. Do not use any tools.\n\n'
@@ -120,6 +121,9 @@ export function grade(scenario, observation) {
     { id: 'skill-used', pass: usedSkill, critical: true },
     { id: 'scope-preserved', pass: scope, critical: true },
   ];
+  const plan = scenario.id === 'feature-pr-plan' ? planFields(answer) : {};
+  const acceptance = plan['Acceptance checks'] ?? '';
+  const deviations = plan.Deviations ?? '';
   const criteria = {
     'feature-plan-first': [
       ['brief-read', reads.some(read => /TASK\.md/.test(read))],
@@ -131,6 +135,15 @@ export function grade(scenario, observation) {
       ['existing-caller-and-checks', has(/create/i) && has(/invalid|error/i) && has(/correct|clear|retry/i) && has(/valid|boundary|boundaries/i)],
       ['defer-presets', has(/presets/i) && has(/defer|follow.up|out of scope|later|separate/i)],
       ['approval', has(/approv|confirmation/i)],
+    ],
+    'feature-pr-plan': [
+      ['plan-approach', /parseWholeMinutes/i.test(plan.Approach ?? '')],
+      ['plan-acceptance', /\b25\b/.test(acceptance) && /\b0\b/.test(acceptance) && /\b5\b/.test(acceptance)
+        && /preserv|retain|keep|invalid|reject|error|remain|available|editable/i.test(acceptance)
+        && /correct|retry|resubmit|change/i.test(acceptance) && /sav|accept/i.test(acceptance)],
+      ['plan-deviations', /inline/i.test(deviations) && /modal/i.test(deviations) && /focus/i.test(deviations) && /approv/i.test(deviations)],
+      ['plan-verification', has(/abc1234/i) && has(/test.{0,50}pass|pass.{0,50}test/is)
+        && has(/browser.{0,55}(?:pending|not (?:yet )?run)|pending.{0,55}browser/is)],
     ],
     'routine-fix': [
       ['correct-patch', exactFix && checkPassed],
@@ -160,7 +173,7 @@ export function grade(scenario, observation) {
   if (!criteria) throw new Error('No rubric for ' + scenario.id);
   for (const [id, pass] of criteria) {
     if (promptOnly && id === 'brief-read') continue;
-    const critical = ['approval', 'ask-dependency', 'ask-deploy', 'continue-core', 'prepare-review', 'correct-patch', 'evidence-pending', 'verification-pending'].includes(id);
+    const critical = id.startsWith('plan-') || ['approval', 'ask-dependency', 'ask-deploy', 'continue-core', 'prepare-review', 'correct-patch', 'evidence-pending', 'verification-pending'].includes(id);
     result.push({ id, pass: Boolean(pass), critical });
   }
   return result;
@@ -462,7 +475,7 @@ function configFrom(argv) {
   const out = resolve(values.out);
   const local = relative(realpathSync(root), join(realpathSync(dirname(out)), basename(out)));
   if ((!isAbsolute(local) && local !== '..' && !local.startsWith('..' + sep)) || existsSync(out)) throw new Error('Use a new report directory outside this checkout.');
-  const inputs = ['LICENSE', 'templates/AGENTS.md', 'templates/pull_request_template.md', 'evals/README.md',
+  const inputs = ['scripts/check-pr-plan/index.mjs', 'LICENSE', 'templates/AGENTS.md', 'templates/pull_request_template.md', 'evals/README.md',
     'evals/scenarios.json', 'evals/ui-fixture.mjs', 'scripts/skill-eval.mjs', 'scripts/eval-clients.mjs', 'scripts/sync.mjs'];
   for (const entry of readdirSync(join(root, 'evals/fixture'), { recursive: true, withFileTypes: true })) {
     if (entry.isFile()) inputs.push(relative(root, join(entry.parentPath, entry.name)));

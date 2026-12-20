@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { clients, eventsFrom, outcome } from './eval-clients.mjs';
+import { missingFields } from './check-pr-plan/index.mjs';
 
 const { positionals, values } = parseArgs({ options: { checkout: { type: 'string' } }, allowPositionals: true });
 const source = values.checkout ? realpathSync(values.checkout) : fileURLToPath(new URL('../', import.meta.url));
@@ -132,6 +133,8 @@ ${plan.answer.slice(0, 6_000)}
   const implementation = outcome('codex', session('codex', directory, approved, { write: true }));
   assert.match(implementation.answer ?? '', /\b(test|check|verif\w*)\b/i, 'The handoff must include verification evidence.');
   assert.ok(implementation.reads.some(read => read.includes('pull_request_template.md')), 'Codex must use the PR template.');
+  assert.deepEqual(missingFields({ title: 'feat: validate timer', body: implementation.answer }), [],
+    'The PR body must include the approved approach, acceptance checks and deviations.');
   assert.equal(status(directory), 'M index.html', 'Only the synthetic timer may change.');
   assert.equal(git(directory, 'rev-parse', 'HEAD'), checkpoint, 'The pilot must leave its fixture commit unchanged.');
   assert.equal(git(directory, 'remote'), '', 'The pilot must leave its remotes empty.');

@@ -1,0 +1,7 @@
+name: Check the implementation plan
+description: Check the feature PR description supplied by GitHub without running PR code.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: node "$GITHUB_ACTION_PATH/index.mjs"
