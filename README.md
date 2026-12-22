@@ -1,4 +1,4 @@
-# ![Engineering Workflows — From task brief to review-ready pull request](docs/assets/readme-banner.png)
+# ![Engineering Workflows — From task brief to review-ready pull request. Task brief, plan if needed, implement, verify, pull request.](docs/assets/readme-banner.png)
 
 [![Standard checks](https://github.com/jimmykane/engineering-workflows/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/jimmykane/engineering-workflows/actions/workflows/checks.yml)
 [![Latest release](https://img.shields.io/github/v/release/jimmykane/engineering-workflows?color=0f766e)](https://github.com/jimmykane/engineering-workflows/releases/latest)
@@ -30,14 +30,6 @@ For private GitHub projects, install a shared, version-pinned copy for all three
 [Project installation guide →](docs/installation.md#project-install)
 
 ## Deliver a change
-
-```mermaid
-flowchart LR
-    A[Task brief] --> B["Plan (when needed)"]
-    B --> C[Implement]
-    C --> D[Verify]
-    D --> E[Review-ready PR]
-```
 
 1. **Brief** — Define the current behavior, relevant code and tests, project rules, and acceptance checks. Use approved MCP sources if more ticket context is needed.
 2. **Plan** — Review the proposed approach for new features or material decisions. Explicitly approve applicable dependency, migration, authentication, and payment decisions. Routine fixes can proceed within agreed behavior.
