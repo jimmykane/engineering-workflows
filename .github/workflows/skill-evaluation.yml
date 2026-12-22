@@ -26,6 +26,7 @@ on:
           - ui-review-evidence
           - backend-retry-evidence
           - required-signing-unavailable
+          - incoming-signature-review
 
 concurrency:
   group: codex-skill-evaluation
