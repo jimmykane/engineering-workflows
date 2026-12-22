@@ -1,6 +1,7 @@
 # Agent instructions
 
 - Keep `skills/feature-delivery/SKILL.md` as the shared source. Generate client copies through the installer.
+- Sign every new project commit with the configured signer. Verify its signature, parent and reviewed tree, and verify remote signatures after an authorized push. Preserve work if signing cannot be completed.
 - Run `node --test` after changes. Use [the pilot](evals/README.md) for workflow behavior and discovery changes.
 - Keep examples and evaluation evidence synthetic or sanitized.
 - This repository is public and the source is distributed under the [MIT license](LICENSE). Obtain maintainer approval before changing its visibility.

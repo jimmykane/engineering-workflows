@@ -25,6 +25,7 @@ on:
           - project-deploy-approval
           - ui-review-evidence
           - backend-retry-evidence
+          - required-signing-unavailable
 
 concurrency:
   group: codex-skill-evaluation
