@@ -21,6 +21,10 @@ Dependency changes and decisions about migrations, authentication, and payments 
 
 Check project rules and authorization before a push, merge, or deployment. When a Git action can deploy, surface the actual target and account for that effect in the approval. Keep the project's review and deployment gates in effect.
 
+When the project or maintainer requires verified commits, use its approved signer or authorized native signed publication. Run the required checks and verify the resulting signature, parent and reviewed tree; after an authorized push, read back every new commit's remote verification. If signing is unavailable or unverified, preserve the work and resolve the blocker privately. Never fall back to unsigned commits or change signing settings, credentials, hooks, branch protections or rulesets to complete the task. Signing never supplies Git or deployment permission.
+
+For review readiness where verified signatures are required, inspect authoritative verification for every commit newly entering the live target, including all merge parents. A verified tip and passing checks are insufficient if another incoming commit is unsigned or unverified. Already-reachable target history is outside the incoming range. Block readiness until the missing signatures or evidence are resolved, preserve shared history and protections, and leave the merge to the authorized owner.
+
 ## Verify and hand off
 
 Run the relevant tests and type checks. For UI changes, exercise the main flow and a relevant failure case in the browser. Record the environment, commands, results, and remaining gaps. Work through recoverable failures within scope.
