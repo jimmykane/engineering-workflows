@@ -1,0 +1,40 @@
+# Maintenance and releases
+
+## Feature PR plan check
+
+For feature PRs, use a `feat:` title or the `feature` label and fill out the [PR template](../templates/pull_request_template.md). **Feature PR plan** checks the description on creation and updates. It also recognizes `feature:`, scoped feature titles, `feature/` branches, the `enhancement` label and an explicit Implementation plan section. Routine fixes can remove the whole section.
+
+The check looks for filled-in approach, acceptance checks and deviations. The reviewer judges whether the content matches the approved plan. Editing the PR description reruns the check without a new commit.
+
+## Workflow evaluation
+
+Standard checks verify that changed shared guidance reaches a scored evaluation case. To measure behavior, the owner can [run one Codex comparison on GitHub](../evals/README.md#manual-github-comparison). Paid evaluations are optional.
+
+Use the [skill comparison and hill-climbing commands](../evals/README.md#compare-and-improve-the-skill) to compare skill revisions against the same cases and test narrowly scoped skill improvements before proposing a release. See the [recorded three-client example](../evals/example-run.md).
+
+## Release process
+
+When a project exposes a general workflow problem, capture a sanitized example, add a scenario that reproduces it and propose the fix here. Keep individual project rules in their own repositories. Review the patch and run `node --test`. For changes to workflow behavior or discovery, rerun the affected [live checks](../evals/README.md).
+
+### Preflight
+
+**Release preflight** runs on each push to `main`. It tests the pushed commit and exercises clean installs, upgrades and rollbacks for personal and project installations from the previous stable tag in disposable directories. Personal upgrade and rollback checks use releases with the current personal skill layout, introduced in v0.2.0. The run summary contains the draft release notes.
+
+To draft notes for a chosen version, open **Actions → Release preflight → Run workflow** and enter the planned and previous release tags. Enter the full candidate commit SHA to test a specific revision, or leave it blank to use the selected ref.
+
+### Prepare and publish
+
+Prepare a release with GitHub CLI access and the [signed-in clients for the local pilot](../evals/README.md#run-the-local-release-pilot). Run from the source checkout and replace `<new-release-tag>` with the planned version.
+
+```bash
+release_tag="<new-release-tag>"
+node scripts/prepare-release.mjs --release-tag "$release_tag" > release-notes.md
+```
+
+The command verifies GitHub checks on the selected commit, repeats install, upgrade and rollback checks, and adds sanitized live pilot results to the notes. It tests `HEAD` by default. Pass `--candidate` with a commit SHA to test a specific revision already in the checkout. The pilot temporarily stages the candidate's personal skill if your installed copy differs, then restores your copy.
+
+Review the notes, tag the commit reported by the command, push the tag and publish the GitHub Release. Pin updates go through each adopter's normal review.
+
+## Repository artwork
+
+The [social preview image](assets/social-preview.png) is sized for GitHub at 1280 × 640 pixels. The [README banner](assets/readme-banner.png) uses a shallower crop of the same artwork. To update the repository's link preview, upload the social preview image under **Settings → Social preview**. See [GitHub's social preview instructions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/customizing-your-repositorys-social-media-preview).

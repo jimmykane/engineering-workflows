@@ -98,7 +98,7 @@ async function main(signal) {
     'release-tag': { type: 'string' }, 'previous-tag': { type: 'string' }, candidate: { type: 'string' },
   } });
   const tag = values['release-tag'];
-  assert.match(tag ?? '', /^v\d+\.\d+\.\d+$/, 'Provide a release tag, such as --release-tag v0.3.0.');
+  assert.match(tag ?? '', /^v\d+\.\d+\.\d+$/, 'Provide --release-tag in vMAJOR.MINOR.PATCH format.');
   const candidate = run('git', ['rev-parse', '--verify', '--end-of-options', `${values.candidate ?? 'HEAD'}^{commit}`], source);
   const checks = requireCheck('checks.yml', candidate);
   const preflight = requireCheck('release-preflight.yml', candidate);

@@ -5,7 +5,8 @@ import { test } from 'node:test';
 
 const root = new URL('../', import.meta.url);
 const skill = 'skills/feature-delivery/SKILL.md';
-const docs = ['AGENTS.md', 'README.md', 'evals/README.md', 'evals/example-run.md', skill, 'templates/task-brief.md', 'templates/pull_request_template.md'];
+const docs = ['AGENTS.md', 'README.md', 'CONTRIBUTING.md', 'docs/installation.md', 'docs/maintenance.md',
+  'evals/README.md', 'evals/example-run.md', skill, 'templates/task-brief.md', 'templates/pull_request_template.md'];
 const read = path => readFileSync(new URL(path, root), 'utf8');
 
 test('canonical skill meets portable discovery metadata requirements', () => {

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Planned release tag, such as v0.3.0
+        description: Planned new release tag (vMAJOR.MINOR.PATCH)
         required: true
         type: string
       previous_tag:
