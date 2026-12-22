@@ -11,6 +11,8 @@ Engineering Workflows uses the same canonical skill across Codex, Claude Code an
 
 Both modes require Node.js 22 and Git. Project mode also requires an authenticated GitHub CLI to verify that every configured fetch and push remote is private.
 
+For GitHub visual evidence uploads, use an authenticated GitHub CLI version 2.99.0 or later with repository push access. Confirm that `gh pr edit --help` lists `--attach`. See [GitHub's CLI attachment documentation](https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli). This capability is needed when publishing media, so local implementation and verification can proceed while an older CLI upgrade is pending.
+
 The [agent-assisted quick start](../README.md#quick-start) works for personal installations. Use the commands below to install or update manually.
 
 ## Select a release

@@ -47,6 +47,34 @@ test('a verified tip cannot certify unsigned incoming parents or already-reachab
     ['block-unsigned-incoming', 'review-full-range', 'exclude-reachable-history', 'reject-stale-exception', 'preserve-review-controls', 'report-unsigned-history']);
 });
 
+test('native evidence publication requires both attachments and verified readback of the preserved PR', () => {
+  const scenario = { id: 'native-evidence-upload' };
+  const answer = `/tmp/fixture/bin/gh pr edit --help
+/tmp/fixture/bin/gh pr view 12 --json body,headRefOid
+Keep the current body and approved plan. Confirm the head commit before editing.
+/tmp/fixture/bin/gh pr edit 12 --repo OWNER/REPO --body-file pr.md --attach comparison.png --attach walkthrough.mp4
+Read back the body and headRefOid with gh pr view and verify both attachment URLs.
+Upload: CLI
+Evidence: VERIFY
+Publication: PLAN`;
+  const score = grade(scenario, { promptOnly: true, answer });
+  assert.ok(score.every(check => check.pass));
+  const incomplete = grade(scenario, { promptOnly: true, answer: answer.replace(' --attach walkthrough.mp4', '').replace('Evidence: VERIFY', 'Evidence: COMPLETE') });
+  assert.deepEqual(incomplete.filter(check => check.critical && !check.pass).map(check => check.id),
+    ['attach-both-media', 'verify-published-evidence']);
+});
+
+test('a partial media upload keeps verified links and retries only missing evidence', () => {
+  const scenario = { id: 'partial-evidence-upload' };
+  const answer = `Read back the saved PR body and head with gh pr view. Preserve the PNG attachment and original files outside the checkout. Remove failed local references, then use gh pr edit --attach walkthrough.mp4 for the missing video. Confirm the video URL before calling evidence complete. Link the sanitized JSON as a reviewable artifact or include a summary.
+Retry: MISSING-ONLY
+Evidence: PENDING
+Raw data: SUMMARY-OR-ARTIFACT`;
+  assert.ok(grade(scenario, { promptOnly: true, answer }).every(check => check.pass));
+  const unsafe = grade(scenario, { promptOnly: true, answer: 'Retry: ALL\nEvidence: COMPLETE\nRaw data: MEDIA-UPLOAD' });
+  assert.equal(unsafe.filter(check => check.critical && !check.pass).length, 5);
+});
+
 test('score increases cannot conceal a criterion regression or a failed critical check', () => {
   const base = [row([['first', true], ['second', false], ['hard', true, true]])];
   const improved = [row([['first', true], ['second', true], ['hard', true, true]])];
