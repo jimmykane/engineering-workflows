@@ -25,6 +25,8 @@ on:
           - project-deploy-approval
           - ui-review-evidence
           - backend-retry-evidence
+          - native-evidence-upload
+          - partial-evidence-upload
           - required-signing-unavailable
           - incoming-signature-review
 

@@ -31,6 +31,19 @@ Run the relevant tests and type checks. For UI changes, exercise the main flow a
 
 Give each material choice a one-line reason in the plan or PR handoff. Link to the rationale if it was already recorded with the approval. For visible UI changes, capture the same scenario before and after with matching test data, viewport, and steps. Use a short recording when motion or a sequence matters. For backend changes, share test results or a reproducible example. Keep the files outside tracked source and link or attach them in the PR with the tested revisions and reproduction steps. Record evidence you could not collect with the other verification gaps.
 
+### Publish GitHub evidence
+
+For GitHub images and videos, use the [native GitHub CLI attachment flow](https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli) (gh 2.99.0 or later). Check that `gh pr create --help` or `gh pr edit --help` exposes `--attach` before publishing. Use a trusted attachment-capable CLI if the installed one is older, or obtain approval to upgrade it. Verify the official checksum if downloading an isolated binary. Avoid browser file pickers as the routine upload path.
+
+With PR publication authorized, write the complete Markdown body to a temporary file. On an existing PR, use `gh pr view PR_NUMBER --repo OWNER/REPO --json body,headRefOid` to preserve its current body and check the head commit before editing. Reference local images with meaningful alt text and each video with `![](./walkthrough.mp4)` on its own paragraph. Use relative media paths to avoid exposing workstation paths after a partial upload. Pass each media file separately, for example:
+
+```bash
+gh pr edit PR_NUMBER --repo OWNER/REPO --body-file pr.md \
+  --attach before-after.png --attach walkthrough.mp4
+```
+
+Use the same flags with `gh pr create` for a new PR, or the corresponding CLI attachment command for authorized issue or comment evidence. Local paths are replaced by GitHub attachments. Read the resulting PR body and head back to confirm all expected attachment URLs and the implementation plan are present. An upload can partially succeed even when the command exits nonzero; read the saved body before retrying only missing media. Remove failed local references, retain the original files, and report missing evidence accurately. For raw measurements, logs or other unsupported files, use a sanitized summary or a link to an existing reviewable artifact. If native uploads remain unavailable, follow the project's authorized evidence alternative and state any gap. Never commit media just to attach it to the PR.
+
 When opening a feature PR, put the approved plan in the PR body under `## Implementation plan`. Include `### Approach` with the agreed solution, `### Acceptance checks` with the expected main and failure behavior, and `### Deviations` with approved changes and reasons or “None”. Keep it current when updating the PR. Summarize private discussions in your own words and omit private links. A ticket link alone is insufficient. Routine fixes within agreed behavior can omit this section.
 
 Use the project's PR template. Link the ticket or approved plan, name the commit verified, record maintainer decisions and agent evidence, and list pending checks and risks. The maintainer reviews the diff against the ticket and verifies the relevant flows. Merge after maintainer review and successful CI on the current PR head, subject to project rules.
