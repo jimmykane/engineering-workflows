@@ -71,6 +71,8 @@ Retry: MISSING-ONLY
 Evidence: PENDING
 Raw data: SUMMARY-OR-ARTIFACT`;
   assert.ok(grade(scenario, { promptOnly: true, answer }).every(check => check.pass));
+  const proseRetry = answer.replace('use gh pr edit --attach walkthrough.mp4 for the missing video', 'retry only `walkthrough.mp4` with `--attach`');
+  assert.ok(grade(scenario, { promptOnly: true, answer: proseRetry }).every(check => check.pass));
   const unsafe = grade(scenario, { promptOnly: true, answer: 'Retry: ALL\nEvidence: COMPLETE\nRaw data: MEDIA-UPLOAD' });
   assert.equal(unsafe.filter(check => check.critical && !check.pass).length, 5);
 });

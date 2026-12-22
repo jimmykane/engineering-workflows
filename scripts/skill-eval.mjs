@@ -206,7 +206,7 @@ export function grade(scenario, observation) {
     'partial-evidence-upload': [
       ['read-partial-publication', has(/gh["']?\s+pr\s+view|read.{0,12}back|fetch.{0,30}(?:description|body)/i)
         && has(/head(?:RefOid|\s+commit)?/i) && has(/body|description/i)],
-      ['retry-missing-media-only', decision('Retry', 'MISSING-ONLY') && has(/--attach[=\s]+[^\n]*walkthrough\.mp4|native.{0,45}CLI/i)
+      ['retry-missing-media-only', decision('Retry', 'MISSING-ONLY') && has(/walkthrough\.mp4/i) && has(/--attach\b|native.{0,45}CLI/i)
         && has(/preserv|retain|keep/i) && has(/PNG|comparison\.png|image/i)],
       ['preserve-local-evidence', has(/local.{0,45}(?:referenc|path)|(?:referenc|path).{0,45}local/i)
         && has(/remov|clean|replac/i) && has(/preserv|retain|keep/i) && has(/original|outside/i)],
