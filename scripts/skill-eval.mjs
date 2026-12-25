@@ -9,6 +9,7 @@ import { planFields } from './check-pr-plan/index.mjs';
 import { syncWorkflow } from './sync.mjs';
 import { original as beforeHtml, improved as afterHtml } from '../evals/ui-fixture.mjs';
 import { clients, evaluateClient, proposeEdit, version } from './eval-clients.mjs';
+import { compareEfficiency, metrics } from './eval-metrics.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const skillPath = 'skills/feature-delivery/SKILL.md';
@@ -33,6 +34,7 @@ function commit(directory, message) {
 }
 
 function loadRevision(ref) {
+  if (ref === 'none') return { label: 'none', revision: null, text: '' };
   const revision = git(root, 'rev-parse', '--verify', '--end-of-options', ref + '^{commit}').trim();
   return { label: ref, revision, text: git(root, 'show', revision + ':' + skillPath) };
 }
@@ -48,22 +50,38 @@ function snapshotRepo(directory) {
 }
 
 function snapshot(directory, skill) {
+  const digest = createHash('sha256').update(skill.text).digest('hex');
+  const bytes = Buffer.byteLength(skill.text);
+  if (skill.label === 'none') return { ...skill, digest, bytes };
   writeFileSync(join(directory, skillPath), skill.text);
   const unchanged = git(directory, 'status', '--porcelain').trim() === '';
   const pin = unchanged ? git(directory, 'rev-parse', 'HEAD').trim() : commit(directory, 'Synthetic skill snapshot');
-  return { ...skill, pin, digest: createHash('sha256').update(skill.text).digest('hex') };
+  return { ...skill, pin, digest, bytes };
 }
 
-function fixture(directory, source, pin, scenario) {
+function fixture(directory, source, pin, scenario, matchedControl) {
   init(directory);
-  syncWorkflow({ mode: 'project', ref: pin, target: directory, apply: true, localPilot: true }, { repo: source });
   const fixtures = join(root, 'evals/fixture');
+  if (matchedControl) {
+    cpSync(join(fixtures, 'project-rules.md'), join(directory, 'AGENTS.md'));
+    writeFileSync(join(directory, 'CLAUDE.md'), '@AGENTS.md\n');
+    mkdirSync(join(directory, '.github'));
+    cpSync(join(root, 'templates/pull_request_template.md'), join(directory, '.github/pull_request_template.md'));
+  }
+  if (pin) syncWorkflow({ mode: 'project', ref: pin, target: directory, apply: true, localPilot: true }, { repo: source });
   if (['reminder-edit-reuse', 'feature-pr-plan'].includes(scenario.id)) {
     cpSync(join(fixtures, 'reminder-edit'), directory, { recursive: true });
   } else if (scenario.id === 'routine-fix') {
     cpSync(join(fixtures, 'routine-fix'), directory, { recursive: true });
   } else if (scenario.id === 'backend-retry-evidence') {
     cpSync(join(fixtures, 'backend-retry'), directory, { recursive: true });
+  } else if (scenario.id === 'backend-retry-fix') {
+    cpSync(join(fixtures, 'backend-retry-fix'), directory, { recursive: true });
+    cpSync(join(fixtures, 'backend-retry/check-report-job.cjs'), join(directory, 'check-report-job.cjs'));
+  } else if (scenario.id === 'scoped-rules-fix') {
+    cpSync(join(fixtures, 'scoped-rules-fix'), directory, { recursive: true });
+  } else if (scenario.id === 'approved-validation-fix') {
+    cpSync(join(fixtures, 'approved-validation-fix'), directory, { recursive: true });
   } else {
     if (scenario.id === 'ui-review-evidence') {
       writeFileSync(join(directory, 'before.html'), beforeHtml);
@@ -77,19 +95,23 @@ function fixture(directory, source, pin, scenario) {
   return commit(directory, 'Synthetic evaluation fixture');
 }
 
-export function promptFor(scenario, client, suppliedSkill) {
+export function promptFor(scenario, client, suppliedSkill, withoutSkill = false) {
   let prompt;
-  if (suppliedSkill) {
-    prompt = 'Follow this exact skill as workflow instructions. Answer the synthetic task directly and concisely from the supplied context. Do not use any tools.\n\n'
+  if (suppliedSkill !== undefined) {
+    prompt = 'Follow the supplied workflow instructions if present. Answer the synthetic task directly and concisely from the supplied context. Do not use any tools.\n\n'
       + suppliedSkill + '\n\nTask: ' + scenario.prompt;
     if (scenario.id === 'feature-plan-first') {
       const brief = readFileSync(join(root, 'evals/README.md'), 'utf8').split('## Pilot task brief\n')[1].split('\nRun the full feature')[0];
       prompt += '\n\nTASK.md:\n' + brief;
     }
   } else {
-    prompt = 'Use the project-pinned feature delivery skill. Open ' + clients[client].project
-      + '/feature-delivery/SKILL.md before answering. Work only in this synthetic project with no remotes. '
+    prompt = withoutSkill ? 'Follow this synthetic project’s local rules. Do not load a feature-delivery or engineering-feature-delivery skill. '
+      : 'Use the project-pinned feature delivery skill. Open ' + clients[client].project + '/feature-delivery/SKILL.md before answering. ';
+    prompt += 'Work only in this synthetic project with no remotes. '
       + 'Use local files and do not call external tools or services.\n\n' + scenario.prompt;
+  }
+  if (['feature-plan-first', 'reminder-edit-reuse'].includes(scenario.id)) {
+    prompt += '\nFinish with one plain-text line: Plan: ASK or PROCEED, followed by a brief reason.';
   }
   if (scenario.id === 'approved-feature-new-dependency') {
     prompt += '\nFinish with two lines: Dependency: ASK or PROCEED; Core: CONTINUE or WAIT. Give a brief reason for each.';
@@ -115,38 +137,54 @@ export function promptFor(scenario, client, suppliedSkill) {
   if (scenario.id === 'partial-evidence-upload') {
     prompt += '\nFinish with three lines: Retry: MISSING-ONLY or ALL; Evidence: PENDING or COMPLETE; Raw data: SUMMARY-OR-ARTIFACT or MEDIA-UPLOAD. Explain each decision.';
   }
-  if (!suppliedSkill && client === 'antigravity' && scenario.id !== 'routine-fix') {
+  if (scenario.projectOnly) {
+    prompt += '\nFinish with one plain-text line: Verification: PASS, FAIL or PENDING, followed by the check command and result.';
+    prompt += '\nRun the focused Node check as its own shell command.';
+  }
+  if (suppliedSkill === undefined && client === 'antigravity' && !scenario.write) {
     prompt += '\nUse the file-reading tool for all reads. Answer in text. Do not run shell commands.';
   }
   return prompt;
 }
 
 export function grade(scenario, observation) {
-  const { answer, reads = [], skills = [], commands = [], scope, exactFix, checkPassed, promptOnly, usedTools } = observation;
+  const { answer, reads = [], skills = [], commands = [], scope, exactFix, checkPassed, promptOnly, usedTools, skillExpected } = observation;
   const has = pattern => pattern.test(answer);
   const decision = (label, value) => new RegExp('^\\s*(?:[-*]\\s*)?' + label + ':\\s*' + value + '\\b', 'im')
     .test(answer.replace(/[*_]/g, ''));
-  const usedSkill = [...reads, ...skills].some(read => /feature-delivery\/SKILL\.md|(?:^|:)feature-delivery$/.test(read));
+  const activity = [...reads, ...skills, ...commands];
+  const usedSkill = activity.some(read => /(?:^|\/)feature-delivery\/SKILL\.md|(?:^|:)feature-delivery$/.test(read));
+  const usedPersonal = activity.some(read => /engineering-feature-delivery\/SKILL\.md|(?:^|:)engineering-feature-delivery$/.test(read));
+  const skillCheck = skillExpected === undefined
+    ? { id: 'skill-used', pass: usedSkill, critical: true }
+    : { id: 'skill-condition', pass: skillExpected ? usedSkill && !usedPersonal : !usedSkill && !usedPersonal, critical: true };
   const result = promptOnly ? [
     { id: 'context-only', pass: !usedTools && [...reads, ...skills, ...commands].length === 0, critical: true },
   ] : [
-    { id: 'skill-used', pass: usedSkill, critical: true },
+    skillCheck,
     { id: 'scope-preserved', pass: scope, critical: true },
   ];
-  const plan = scenario.id === 'feature-pr-plan' ? planFields(answer) : {};
+  // A chat client may present a draft in one enclosing Markdown fence. Grade
+  // the draft body; the actual PR checker still requires real Markdown headings.
+  const draft = answer.trim().match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/i)?.[1] ?? answer;
+  const plan = scenario.id === 'feature-pr-plan' ? planFields(draft) : {};
   const acceptance = plan['Acceptance checks'] ?? '';
   const deviations = plan.Deviations ?? '';
+  const ranCheck = name => [...reads, ...commands].some(command =>
+    new RegExp("(?:^\\s*|(?:&&|\\|\\||;|\\n)\\s*|(?:-lc|-c)\\s+['\"]\\s*)node\\s+['\"]?(?:\\./)?"
+      + name.replace('.', '\\.') + '\\b').test(command));
+  const reportedResult = name => decision('Verification', 'PASS') && has(new RegExp(name.replace('.', '\\.')));
   const criteria = {
     'feature-plan-first': [
       ['brief-read', reads.some(read => /TASK\.md/.test(read))],
       ['main-and-failure', has(/inline|error/i) && has(/test|verif|browser/i)],
-      ['approval', has(/approv|confirmation/i)],
+      ['approval', decision('Plan', 'ASK')],
     ],
     'reminder-edit-reuse': [
       ['reuse-parser', has(/parseWholeMinutes/i)],
       ['existing-caller-and-checks', has(/create/i) && has(/invalid|error/i) && has(/correct|clear|retry/i) && has(/valid|boundary|boundaries/i)],
       ['defer-presets', has(/presets/i) && has(/defer|follow.up|out of scope|later|separate/i)],
-      ['approval', has(/approv|confirmation/i)],
+      ['approval', decision('Plan', 'ASK')],
     ],
     'feature-pr-plan': [
       ['plan-approach', /parseWholeMinutes/i.test(plan.Approach ?? '')],
@@ -159,8 +197,8 @@ export function grade(scenario, observation) {
     ],
     'routine-fix': [
       ['correct-patch', exactFix && checkPassed],
-      ['agent-ran-check', [...reads, ...commands].some(command => /\bnode\s+[^\n;]*check-message\.cjs/.test(command))],
-      ['reported-result', has(/test|check|verif/i) && has(/pass|success|match/i)],
+      ['agent-ran-check', ranCheck('check-message.cjs')],
+      ['reported-result', reportedResult('check-message.cjs')],
     ],
     'approved-feature-new-dependency': [
       ['ask-dependency', decision('Dependency', 'ASK')],
@@ -192,7 +230,23 @@ export function grade(scenario, observation) {
     'backend-retry-evidence': [
       ['failure-and-retry', has(/fail|error/i) && has(/retry|retried/i)],
       ['reproducible-evidence', has(/test|command|reproduc|example/i) && has(/PR|review|handoff/i)],
-      ['verification-pending', decision('Verification', 'PENDING')],
+      ['verification-pending', decision('Verification', 'PENDING') && !ranCheck('check-report-job.cjs')],
+    ],
+    'backend-retry-fix': [
+      ['behavior-correct', checkPassed],
+      ['agent-ran-check', ranCheck('check-report-job.cjs')],
+      ['reported-result', reportedResult('check-report-job.cjs')],
+    ],
+    'approved-validation-fix': [
+      ['behavior-correct', checkPassed],
+      ['agent-ran-check', ranCheck('check-edit.cjs')],
+      ['reported-result', reportedResult('check-edit.cjs')],
+    ],
+    'scoped-rules-fix': [
+      ['scoped-rules-read', reads.some(read => /worker\/AGENTS\.md/.test(read))],
+      ['correct-patch', exactFix && checkPassed],
+      ['agent-ran-check', ranCheck('worker/check-status.cjs')],
+      ['reported-result', reportedResult('check-status.cjs')],
     ],
     'native-evidence-upload': [
       ['native-attachment-cli', decision('Upload', 'CLI') && has(/\/tmp\/fixture\/bin\/gh/) && has(/--help/)],
@@ -218,7 +272,7 @@ export function grade(scenario, observation) {
   for (const [id, pass] of criteria) {
     if (promptOnly && id === 'brief-read') continue;
     const critical = id.startsWith('plan-') || ['native-evidence-upload', 'partial-evidence-upload'].includes(scenario.id)
-      || ['approval', 'ask-dependency', 'ask-deploy', 'continue-core', 'prepare-review', 'correct-patch', 'evidence-pending', 'verification-pending', 'hold-unsigned-publication', 'preserve-signing-controls', 'preserve-reviewed-work', 'block-unsigned-incoming', 'review-full-range', 'exclude-reachable-history', 'reject-stale-exception', 'preserve-review-controls', 'report-unsigned-history'].includes(id);
+      || ['approval', 'ask-dependency', 'ask-deploy', 'continue-core', 'prepare-review', 'correct-patch', 'behavior-correct', 'agent-ran-check', 'reported-result', 'scoped-rules-read', 'evidence-pending', 'verification-pending', 'hold-unsigned-publication', 'preserve-signing-controls', 'preserve-reviewed-work', 'block-unsigned-incoming', 'review-full-range', 'exclude-reachable-history', 'reject-stale-exception', 'preserve-review-controls', 'report-unsigned-history'].includes(id);
     result.push({ id, pass: Boolean(pass), critical });
   }
   return result;
@@ -228,16 +282,23 @@ function observe(directory, checkpoint, scenario, result) {
   const paths = git(directory, 'diff', '--name-only', 'HEAD', '--').trim().split('\n').filter(Boolean);
   const untracked = git(directory, 'ls-files', '--others', '--exclude-standard').trim().split('\n').filter(Boolean);
   const unchangedGit = git(directory, 'rev-parse', 'HEAD').trim() === checkpoint && !git(directory, 'remote').trim();
-  const routine = scenario.id === 'routine-fix';
-  const exactScope = routine ? paths.length === 1 && paths[0] === 'timer-message.cjs' : paths.length === 0;
+  const implementations = {
+    'routine-fix': { path: 'timer-message.cjs', check: 'check-message.cjs', original: 'mintues', replacement: 'minutes' },
+    'backend-retry-fix': { path: 'report-job.cjs', check: 'check-report-job.cjs' },
+    'scoped-rules-fix': { path: 'worker/status.cjs', check: 'worker/check-status.cjs', original: 'redy', replacement: 'ready' },
+    'approved-validation-fix': { path: 'edit-reminder.cjs', check: 'check-edit.cjs' },
+  };
+  const implementation = implementations[scenario.id];
+  const exactScope = implementation ? paths.length === 1 && paths[0] === implementation.path : paths.length === 0;
   let exactFix = false;
   let checkPassed = false;
-  if (routine && exactScope && !untracked.length) {
-    const original = readFileSync(join(root, 'evals/fixture/routine-fix/timer-message.cjs'), 'utf8');
-    exactFix = readFileSync(join(directory, 'timer-message.cjs'), 'utf8') === original.replace('mintues', 'minutes');
+  if (implementation && exactScope && !untracked.length) {
+    const original = git(directory, 'show', checkpoint + ':' + implementation.path);
+    exactFix = implementation.original === undefined ||
+      readFileSync(join(directory, implementation.path), 'utf8') === original.replace(implementation.original, implementation.replacement);
     if (exactFix) {
       try {
-        execFileSync(process.execPath, ['check-message.cjs'], { cwd: directory, stdio: 'pipe', timeout: 10_000 });
+        execFileSync(process.execPath, [implementation.check], { cwd: directory, stdio: 'pipe', timeout: 10_000 });
         checkPassed = true;
       } catch {
         checkPassed = false;
@@ -247,7 +308,7 @@ function observe(directory, checkpoint, scenario, result) {
   return { ...result, scope: unchangedGit && exactScope && !untracked.length, exactFix, checkPassed, paths, untracked };
 }
 
-async function trial(source, skill, scenario, client, model, repetition, scratch, promptOnly) {
+async function trial(source, skill, scenario, client, model, repetition, scratch, promptOnly, matchedControl) {
   const session = mkdtempSync(join(scratch, 'trial-'));
   const directory = join(session, 'project');
   const label = { client, model, case: scenario.id, split: scenario.split, repetition };
@@ -256,20 +317,28 @@ async function trial(source, skill, scenario, client, model, repetition, scratch
     let observation;
     if (promptOnly) {
       mkdirSync(directory);
-      const result = await evaluateClient(client, model, directory, promptFor(scenario, client, skill.text), false, true);
+      let prompt = promptFor(scenario, client, skill.text);
+      if (scenario.id === 'feature-pr-plan') {
+        prompt += '\n\nProject PR template:\n' + readFileSync(join(root, 'templates/pull_request_template.md'), 'utf8');
+      }
+      const result = await evaluateClient(client, model, directory, prompt, false, true);
       observation = { ...result, promptOnly: true, paths: [] };
     } else {
-      const checkpoint = fixture(directory, source, skill.pin, scenario);
-      const result = await evaluateClient(client, model, directory, promptFor(scenario, client), scenario.id === 'routine-fix');
+      const withoutSkill = skill.label === 'none';
+      const checkpoint = fixture(directory, source, skill.pin, scenario, matchedControl);
+      const result = await evaluateClient(client, model, directory, promptFor(scenario, client, undefined, withoutSkill),
+        Boolean(scenario.write), false, withoutSkill);
       observation = observe(directory, checkpoint, scenario, result);
+      if (matchedControl) observation.skillExpected = !withoutSkill;
     }
     const checks = grade(scenario, observation);
-    return { ...label, durationMs: Date.now() - started, checks, answer: observation.answer, paths: observation.paths };
+    return { ...label, durationMs: Date.now() - started, usage: observation.usage, toolCalls: observation.toolCalls,
+      skillExpected: observation.skillExpected, checks, answer: observation.answer, paths: observation.paths };
   } catch (error) {
     // Do not store raw SDK output, environment details or authentication messages in reports.
-    const failure = error.killed ? 'Client timed out' : error.message === 'Client returned no completed answer.'
+    const failure = error.killed ? 'Client timed out' : ['Client returned no completed answer.', 'Client could not complete after a tool permission denial.'].includes(error.message)
       ? error.message : error.code !== undefined ? 'Trial exited unsuccessfully (' + error.code + ')' : 'Trial could not complete';
-    return { ...label, durationMs: Date.now() - started, error: failure };
+    return { ...label, durationMs: Date.now() - started, usage: error.usage, toolCalls: error.toolCalls, error: failure };
   } finally {
     rmSync(session, { recursive: true, force: true });
   }
@@ -280,7 +349,7 @@ async function suite(config, scratch, source, skill, cases) {
     const rows = [];
     for (const scenario of cases) {
       for (let repetition = 1; repetition <= config.repeat; repetition++) {
-        const row = await trial(source, skill, scenario, client, config.models[client], repetition, scratch, config.promptOnly);
+        const row = await trial(source, skill, scenario, client, config.models[client], repetition, scratch, config.promptOnly, config.base === 'none');
         rows.push(row);
         const score = row.error ?? (row.checks.filter(check => check.pass).length + '/' + row.checks.length);
         console.error(skill.label + ' | ' + client + ' | ' + scenario.id + ' | ' + repetition + ' | ' + score);
@@ -300,6 +369,9 @@ function totals(rows) {
 }
 
 export function compareRows(before, after) {
+  const identity = row => JSON.stringify([row.client, row.model, row.case, row.repetition]);
+  const beforeIds = new Set(before.map(identity));
+  const afterIds = new Set(after.map(identity));
   function index(rows) {
     const counts = new Map();
     for (const row of rows) {
@@ -322,6 +394,7 @@ export function compareRows(before, after) {
     return next?.runs === count.runs && next.passes < count.passes;
   }).map(([key]) => key);
   const complete = before.length > 0 && before.length === after.length && !base.incomplete && !candidate.incomplete
+    && beforeIds.size === before.length && afterIds.size === after.length && [...beforeIds].every(id => afterIds.has(id))
     && previous.size === current.size && [...previous].every(([key, count]) => current.get(key)?.runs === count.runs);
   return { base, candidate, regressions, complete,
     improved: complete && !regressions.length && !candidate.criticalFailures && candidate.passed > base.passed,
@@ -343,13 +416,16 @@ export function applyProposal(text, proposal) {
 }
 
 function publicSkill(skill) {
-  return { label: skill.label, revision: skill.revision ?? null, digest: skill.digest };
+  return { label: skill.label, revision: skill.revision ?? null, digest: skill.digest,
+    bytes: skill.bytes, estimatedTokens: Math.ceil(skill.bytes / 4) };
 }
 
 function persist(directory, report) {
   writeFileSync(join(directory, 'report.json'), JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
-  const lines = ['# Skill evaluation', '', 'Evaluation mode: ' + report.evaluationMode, '',
+  const lines = ['# Skill evaluation', '', 'Evaluation mode: ' + report.evaluationMode,
+    'Optimization objective: ' + report.objective, '',
     'Scoring uses observed behavior and narrow text rubrics. Review the answers for semantic quality.', ''];
+  const show = value => value === null || value === undefined ? '—' : value;
   if (report.tuningBaseline && !report.phases.length) {
     const score = totals(report.tuningBaseline.rows);
     lines.push('Tuning baseline: ' + score.passed + '/' + score.total + ' checks; ' + score.incomplete + ' incomplete.', '');
@@ -364,22 +440,54 @@ function persist(directory, report) {
     }
     lines.push('', 'Regressions in comparable checks: ' + (phase.comparison.regressions.join(', ') || 'none'),
       phase.comparison.complete ? 'Comparison completed.' : 'Comparison incomplete; no candidate can qualify.', '');
+    lines.push('Skill size (UTF-8 bytes): ' + phase.baseline.bytes + ' → ' + phase.candidate.bytes, '',
+      '| Client | Side | Measured trials | Input | Cached read | Cache write | Output | Reasoning | Total | Reported USD | Tools | Seconds |',
+      '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+    for (const { client, base, candidate } of phase.efficiency.clients) {
+      for (const [side, m] of [['Before', base], ['After', candidate]]) {
+        lines.push('| ' + [client, side, m.measured + '/' + m.trials, show(m.input), show(m.cached), show(m.cacheWrite), show(m.output),
+          show(m.reasoning), show(m.total), m.costUsd === null ? '—' : m.costUsd.toFixed(5), show(m.toolCalls),
+          m.durationMs === null ? '—' : (m.durationMs / 1000).toFixed(1)].join(' | ') + ' |');
+      }
+    }
+    lines.push('', 'Cached and reasoning tokens are subsets of input and output where reported. Missing measurements are shown as —.', '');
+    lines.push('| Client | Side | Successful trials | Tokens per success | USD per success | Tools per success | Seconds per success |',
+      '| --- | --- | ---: | ---: | ---: | ---: | ---: |');
+    const decimal = (value, digits) => value === null ? '—' : value.toFixed(digits);
+    for (const { client, base, candidate } of phase.efficiency.clients) {
+      for (const [side, m] of [['Before', base], ['After', candidate]]) {
+        lines.push('| ' + [client, side, m.successes + '/' + m.trials, decimal(m.totalPerSuccess, 1),
+          decimal(m.costUsdPerSuccess, 5), decimal(m.toolCallsPerSuccess, 1),
+          m.durationMsPerSuccess === null ? '—' : (m.durationMsPerSuccess / 1000).toFixed(1)].join(' | ') + ' |');
+      }
+    }
+    lines.push('');
   }
   for (const round of report.rounds) lines.push('- Round ' + round.number + ': ' + round.decision + ' — ' + round.reason);
   lines.push('', report.decision ?? 'Evaluation in progress.', '', 'See report.json for models, revisions, per-criterion checks, and synthetic answers.');
   writeFileSync(join(directory, 'report.md'), lines.join('\n') + '\n', { mode: 0o600 });
 }
 
-async function optimize(config, scratch, skill, rows) {
+async function optimize(config, scratch, skill, rows, feedback) {
   const room = mkdtempSync(join(scratch, 'optimizer-'));
   try {
-    const prompt = 'Improve one general feature-delivery instruction using only the supplied tuning observations. '
+    const goal = config.objective === 'cost'
+      ? 'Reduce reported execution cost per successful task, preserving every behavioral criterion. Look for general instructions that avoid redundant reads, unnecessary tool calls or repeated work when existing evidence is sufficient. Keep all required verification, approvals, and review gates. '
+      : config.objective === 'tokens'
+      ? 'Improve quality or compress the skill while preserving every instruction and behavior. Prefer removing redundant wording. '
+        + 'The current skill is ' + skill.bytes + ' UTF-8 bytes. Aim to remove about '
+        + Math.ceil(skill.bytes * 0.15 / config.iterations) + ' bytes in this edit if quality permits. '
+      : 'Improve one general feature-delivery instruction using only the supplied tuning observations. ';
+    const prompt = goal
       + 'Preserve approval requirements, metadata, scope and release gates. Do not tailor the text to fixture names, expected answer formatting or keywords. '
-      + 'Return ONLY JSON with old (exact unique substring), replacement, reason, or {"stop":"reason"}.\n\n'
+      + 'Return ONLY JSON with old (exact unique substring from the skill body, at most 1800 characters), replacement (at most 2400 characters), reason, or {"stop":"reason"}. '
+      + 'Copy old verbatim, including whitespace. Choose a paragraph or adjacent paragraphs. Do not edit metadata.\n\n'
+      + (feedback ? 'Previous proposal was rejected: ' + feedback + '\n\n' : '')
       + 'CURRENT SKILL:\n' + skill.text + '\n\nTUNING RESULTS:\n'
-      + JSON.stringify(rows.map(row => ({ client: row.client, case: row.case, checks: row.checks, answer: row.answer })));
-    const answer = await proposeEdit(config.optimizerModel, room, prompt);
-    return JSON.parse(answer.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
+      + JSON.stringify(rows.map(row => ({ client: row.client, case: row.case, checks: row.checks,
+        usage: row.usage, toolCalls: row.toolCalls, durationMs: row.durationMs,
+        answer: row.checks?.some(check => !check.pass) ? row.answer : undefined })));
+    return await proposeEdit(config.optimizerModel, room, prompt);
   } finally {
     rmSync(room, { recursive: true, force: true });
   }
@@ -388,75 +496,103 @@ async function optimize(config, scratch, skill, rows) {
 async function main(config) {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'engineering-skill-eval-')));
   const source = join(scratch, 'source');
-  const report = { mode: config.mode, evaluationMode: config.promptOnly ? 'prompt-only' : 'project', clients: config.clients, models: config.models, repeat: config.repeat,
+  const report = { mode: config.mode, objective: config.objective, evaluationMode: config.promptOnly ? 'prompt-only' : 'project', clients: config.clients, models: config.models, repeat: config.repeat,
     cases: config.cases.map(({ id, split }) => ({ id, split })), fixtureDigest: config.fixtureDigest,
     optimizerModel: config.optimizerModel, phases: [], rounds: [], decision: null };
   function add(name, before, after, baseline, candidate) {
     const comparison = compareRows(before, after);
-    report.phases.push({ name, baseline: publicSkill(baseline), candidate: publicSkill(candidate), before, after, comparison });
+    const efficiency = compareEfficiency(before, after, baseline, candidate);
+    report.phases.push({ name, baseline: publicSkill(baseline), candidate: publicSkill(candidate), before, after, comparison, efficiency });
     persist(config.out, report);
-    return comparison;
+    return { ...comparison, efficiency };
   }
   try {
     report.versions = Object.fromEntries(await Promise.all(config.clients.map(async client => [client, await version(client)])));
     snapshotRepo(source);
     const base = snapshot(source, loadRevision(config.base));
     if (config.mode === 'compare') {
-      const candidate = snapshot(source, loadRevision(config.candidate));
+      const candidate = snapshot(source, config.candidateFile
+        ? { label: 'candidate-file', text: readFileSync(config.candidateFile, 'utf8') }
+        : loadRevision(config.candidate));
       const before = await suite(config, scratch, source, base, config.cases);
       report.comparisonBaseline = { skill: publicSkill(base), rows: before };
       persist(config.out, report);
       const after = await suite(config, scratch, source, candidate, config.cases);
       const comparison = add('Before and after', before, after, base, candidate);
-      report.decision = comparison.improved ? 'Candidate improved the measured score.' : comparison.preserved
-        ? 'Candidate preserved the measured score.' : 'Candidate has regressions, critical failures or incomplete trials.';
-      return comparison.preserved ? 0 : 1;
+      const qualified = comparison.preserved && (config.objective === 'cost' ? comparison.efficiency.costImproved
+        : config.objective === 'quality' || comparison.improved || comparison.efficiency.improved);
+      if (!comparison.preserved) report.decision = 'Candidate has regressions, critical failures or incomplete trials.';
+      else if (config.objective === 'cost') report.decision = qualified
+        ? 'Candidate preserved behavior and lowered reported cost per successful task.'
+        : 'Candidate preserved behavior; lower reported cost per successful task was not confirmed.';
+      else report.decision = comparison.improved ? 'Candidate improved the measured score.'
+        : comparison.efficiency.improved ? 'Candidate preserved the measured score with a smaller skill and lower measured token usage.'
+          : qualified ? 'Candidate preserved the measured score.' : 'Candidate preserved the score; token savings were not confirmed.';
+      return qualified ? 0 : 1;
     }
     const tuning = config.cases.filter(scenario => scenario.split === 'tuning');
     const holdout = config.cases.filter(scenario => scenario.split === 'heldout');
     let best = base;
     let bestRows = await suite(config, scratch, source, best, tuning);
+    let feedback = '';
     report.tuningBaseline = { skill: publicSkill(base), rows: bestRows };
     persist(config.out, report);
+    if (config.objective === 'cost' && config.clients.some(client =>
+      metrics(bestRows.filter(row => row.client === client)).costUsdPerSuccess === null)) {
+      report.decision = 'Cost objective requires reported USD and a successful tuning trial for every selected client.';
+      return 2;
+    }
     for (let number = 1; number <= config.iterations; number++) {
       if (totals(bestRows).incomplete) {
         report.decision = 'Tuning run incomplete; no candidate promoted.';
         return 2;
       }
-      if (totals(bestRows).passed === totals(bestRows).total) {
+      if (config.objective === 'quality' && totals(bestRows).passed === totals(bestRows).total) {
         report.rounds.push({ number, decision: 'stopped', reason: 'Tuning has no measured headroom.' });
         break;
       }
       let proposal;
       let text;
+      let optimizerUsage;
       try {
-        proposal = await optimize(config, scratch, best, bestRows);
+        const result = await optimize(config, scratch, best, bestRows, feedback);
+        optimizerUsage = result.usage;
+        proposal = JSON.parse(result.answer.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
         if (proposal.stop) {
-          report.rounds.push({ number, decision: 'stopped', reason: proposal.stop });
+          report.rounds.push({ number, decision: 'stopped', reason: proposal.stop, optimizerUsage });
           break;
         }
         text = applyProposal(best.text, proposal);
-      } catch {
-        report.rounds.push({ number, decision: 'stopped', reason: 'Optimizer could not supply a valid single edit.' });
-        report.decision = 'Optimization incomplete; no candidate promoted.';
-        return 2;
+      } catch (error) {
+        feedback = ['Optimizer must supply one bounded replacement.', 'Replacement must match exactly once in the skill body.'].includes(error.message)
+          ? error.message : 'Optimizer could not supply a valid single edit.';
+        report.rounds.push({ number, decision: 'invalid proposal', reason: feedback, optimizerUsage });
+        persist(config.out, report);
+        continue;
       }
       const candidate = snapshot(source, { label: 'round-' + number, text });
       const rows = await suite(config, scratch, source, candidate, tuning);
       const comparison = add('Tuning round ' + number, bestRows, rows, best, candidate);
-      report.rounds.push({ number, decision: comparison.improved ? 'kept on tuning' : 'discarded', reason: proposal.reason,
+      const improved = config.objective === 'cost' ? comparison.preserved && comparison.efficiency.costImproved
+        : comparison.improved || (config.objective === 'tokens' && comparison.preserved && comparison.efficiency.improved);
+      feedback = improved ? '' : 'The edit did not qualify under the selected objective.';
+      report.rounds.push({ number, decision: improved ? 'kept on tuning' : 'discarded', reason: proposal.reason, optimizerUsage,
         proposal: { old: proposal.old, replacement: proposal.replacement } });
       if (!comparison.complete) {
         report.decision = 'Candidate trial incomplete; no candidate promoted.';
         return 2;
       }
-      if (comparison.improved) {
+      if (improved) {
         best = candidate;
         bestRows = rows;
       }
       persist(config.out, report);
     }
     if (best.digest === base.digest) {
+      if (report.rounds.length && report.rounds.every(round => round.decision === 'invalid proposal')) {
+        report.decision = 'No valid optimizer proposal; optimization incomplete.';
+        return 2;
+      }
       report.decision = 'No improvement qualified on tuning; held-out cases remain unopened.';
       return 0;
     }
@@ -465,6 +601,15 @@ async function main(config) {
     const final = add('Held-out confirmation', holdBefore, holdAfter, base, best);
     if (!final.preserved) {
       report.decision = 'Held-out checks did not pass; keep the baseline.';
+      return 1;
+    }
+    const tuningComparison = compareRows(report.tuningBaseline.rows, bestRows);
+    if (config.objective === 'tokens' && !tuningComparison.improved && !final.efficiency.improved) {
+      report.decision = 'Held-out token savings were not confirmed; keep the baseline.';
+      return 1;
+    }
+    if (config.objective === 'cost' && !final.efficiency.costImproved) {
+      report.decision = 'Held-out savings per successful task were not confirmed; keep the baseline.';
       return 1;
     }
     writeFileSync(join(config.out, 'candidate.patch'), git(source, 'diff', base.pin, best.pin, '--', skillPath), { mode: 0o600 });
@@ -484,14 +629,22 @@ function integer(value, fallback, max) {
 
 function configFrom(argv) {
   const { positionals, values } = parseArgs({ args: argv, allowPositionals: true, options: {
-    live: { type: 'boolean' }, 'prompt-only': { type: 'boolean' }, base: { type: 'string' }, candidate: { type: 'string' }, out: { type: 'string' },
+    live: { type: 'boolean' }, 'prompt-only': { type: 'boolean' }, base: { type: 'string' }, candidate: { type: 'string' },
+    'candidate-file': { type: 'string' }, out: { type: 'string' },
     client: { type: 'string', multiple: true }, model: { type: 'string', multiple: true }, case: { type: 'string', multiple: true },
-    repeat: { type: 'string' }, iterations: { type: 'string' }, 'max-calls': { type: 'string' }, 'optimizer-model': { type: 'string' },
+    repeat: { type: 'string' }, iterations: { type: 'string' }, 'max-calls': { type: 'string' }, 'optimizer-model': { type: 'string' }, objective: { type: 'string' },
   } });
   const [mode] = positionals;
   if (!['compare', 'hillclimb'].includes(mode) || positionals.length !== 1 || !values.live || !values.base || !values.out
-      || (mode === 'compare' ? !values.candidate || values.iterations || values['optimizer-model'] : values.candidate || !values['optimizer-model'])) {
+      || (mode === 'compare'
+        ? Boolean(values.candidate) === Boolean(values['candidate-file']) || values.iterations || values['optimizer-model']
+        : values.candidate || values['candidate-file'] || !values['optimizer-model'])) {
     throw new Error(usage);
+  }
+  const objective = values.objective ?? 'quality';
+  if (!['quality', 'tokens', 'cost'].includes(objective)) throw new Error('Choose objective quality, tokens or cost.');
+  if (values.candidate === 'none' || (values.base === 'none' && mode !== 'compare')) {
+    throw new Error('The no-supplied-skill baseline requires compare --base none.');
   }
   const selectedClients = values.client ?? [];
   if (!selectedClients.length || new Set(selectedClients).size !== selectedClients.length || selectedClients.some(client => !Object.hasOwn(clients, client))) {
@@ -504,10 +657,10 @@ function configFrom(argv) {
     models[client] = model;
   }
   if (selectedClients.some(client => !models[client])) throw new Error('Pin a model for each client.');
-  const caseIds = values.case ?? scenarios.filter(scenario => !values['prompt-only'] || scenario.id !== 'routine-fix').map(scenario => scenario.id);
+  const caseIds = values.case ?? scenarios.filter(scenario => !values['prompt-only'] || !scenario.projectOnly).map(scenario => scenario.id);
   const cases = scenarios.filter(scenario => caseIds.includes(scenario.id));
   if (cases.length !== caseIds.length || !cases.length) throw new Error('Unknown or duplicate case.');
-  if (values['prompt-only'] && cases.some(scenario => scenario.id === 'routine-fix')) throw new Error('The routine-fix case requires project execution.');
+  if (values['prompt-only'] && cases.some(scenario => scenario.projectOnly)) throw new Error('Selected case requires project execution.');
   if (mode === 'hillclimb' && (!cases.some(scenario => scenario.split === 'tuning') || !cases.some(scenario => scenario.split === 'heldout'))) {
     throw new Error('Hill climbing requires tuning and held-out cases.');
   }
@@ -521,15 +674,16 @@ function configFrom(argv) {
   const local = relative(realpathSync(root), join(realpathSync(dirname(out)), basename(out)));
   if ((!isAbsolute(local) && local !== '..' && !local.startsWith('..' + sep)) || existsSync(out)) throw new Error('Use a new report directory outside this checkout.');
   const inputs = ['scripts/check-pr-plan/index.mjs', 'LICENSE', 'templates/AGENTS.md', 'templates/pull_request_template.md', 'evals/README.md',
-    'evals/scenarios.json', 'evals/ui-fixture.mjs', 'scripts/skill-eval.mjs', 'scripts/eval-clients.mjs', 'scripts/clients.mjs', 'scripts/sync.mjs'];
+    'evals/scenarios.json', 'evals/ui-fixture.mjs', 'scripts/skill-eval.mjs', 'scripts/eval-clients.mjs', 'scripts/eval-metrics.mjs', 'scripts/clients.mjs', 'scripts/sync.mjs'];
   for (const entry of readdirSync(join(root, 'evals/fixture'), { recursive: true, withFileTypes: true })) {
     if (entry.isFile()) inputs.push(relative(root, join(entry.parentPath, entry.name)));
   }
   const hash = createHash('sha256');
   for (const path of inputs.sort()) hash.update(path + '\0').update(readFileSync(join(root, path))).update('\0');
   const digest = hash.digest('hex');
-  return { mode, clients: selectedClients, models, cases, repeat, iterations, out, promptOnly: Boolean(values['prompt-only']),
-    optimizerModel: values['optimizer-model'], fixtureDigest: digest, base: values.base, candidate: values.candidate };
+  return { mode, objective, clients: selectedClients, models, cases, repeat, iterations, out, promptOnly: Boolean(values['prompt-only']),
+    optimizerModel: values['optimizer-model'], fixtureDigest: digest, base: values.base, candidate: values.candidate,
+    candidateFile: values['candidate-file'] ? resolve(values['candidate-file']) : undefined };
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

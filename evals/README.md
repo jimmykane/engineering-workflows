@@ -40,11 +40,33 @@ node scripts/skill-eval.mjs compare --live --base v0.5.0 --candidate HEAD \
   --out "$(mktemp -d)/comparison"
 ```
 
-Add `--client codex --model codex=MODEL` and `--client antigravity --model antigravity=MODEL` to evaluate the same revisions in those clients. Replace `MODEL` with an available model ID. Each trial installs the selected skill with the project installer into a fresh Git repository with no remotes. The current evaluation checkout supplies identical task fixtures, templates, and checks for both skills. The evaluation uses project-pinned copies, including for public-source comparisons. Personal installations continue through the existing release pilot.
+Add `--client codex --model codex=MODEL` and `--client antigravity --model antigravity=MODEL` to evaluate the same revisions in those clients. Replace `MODEL` with an available model ID. Each project trial uses a fresh Git repository with no remotes and installs the selected skill with the project installer when applicable. The current evaluation checkout supplies identical task fixtures, templates, and checks for both skills. The evaluation uses project-pinned copies, including for public-source comparisons. Personal installations continue through the existing release pilot.
 
-The [case catalog](scenarios.json) includes a tuning and held-out split. These examples test planning, reuse, routine fixes, dependency approval, release boundaries and evidence. Use `--case CASE_ID` repeatedly for a small comparison, or omit it to run the catalog. Use `--repeat 3` for repeated trials. Each client, case and repetition is scored independently. The checks include observed skill use, Git scope, actual routine-fix verification, and task-specific text rubrics. The text rubrics are lightweight proxies for response quality. Read the actual answers before adopting a change.
+The [case catalog](scenarios.json) includes eight tuning and seven held-out cases. These examples test planning, reuse, routine fixes, dependency approval, release boundaries, signing, evidence, validation and backend retry implementation, and scoped project rules. Use `--case CASE_ID` repeatedly for a small comparison, or omit it to run the catalog. Use `--repeat 3` for repeated trials. Each client, case and repetition is scored independently. The checks include observed skill use, Git scope, actual implementation behavior, successful execution of focused checks, and task-specific text rubrics. The text rubrics are lightweight proxies for response quality. Read the actual answers before adopting a change.
 
-For a shorter decision-only comparison, add `--prompt-only`. The runner supplies the exact skill and synthetic task directly in a fresh empty session and checks the response without project tools. This mode measures instruction-following and includes a check for unintended tool use. The project-mode pilot remains the way to evaluate skill discovery, file changes and executed tests. The routine-fix case requires project mode. Reports identify the mode so comparisons are interpretable.
+For a shorter decision-only comparison, add `--prompt-only`. The runner supplies the exact skill and synthetic task directly in a fresh empty session and checks the response without project tools. The PR-body case also receives the current project template for both revisions. This mode measures instruction-following and includes a check for unintended tool use. The project-mode pilot remains the way to evaluate skill discovery, file changes and executed tests. Cases marked `projectOnly` require project mode. Reports identify the mode so comparisons are interpretable.
+
+Measure the skill's contribution against a baseline with no supplied skill text using the same client, model, task context and rubric:
+
+```bash
+node scripts/skill-eval.mjs compare --live --prompt-only --base none --candidate HEAD \
+  --client claude --model claude=claude-haiku-5-5 --repeat 2 \
+  --out "$(mktemp -d)/no-skill"
+```
+
+Inspect the score and actual answers on both sides. A higher score with the skill indicates measured benefit on these cases. The token delta shows its session overhead. Clients may still include their own default instructions and tooling context.
+
+For execution comparisons, omit `--prompt-only`. Both sides receive the same [local project rules](fixture/project-rules.md), PR template, fixtures and scoped instructions. The control has no installed workflow skill or pin and the client is told to avoid both project and personal workflow skills. The treatment has the installed project pin and is asked to use it. The rubric checks the observed skill condition on both sides. Client defaults and skill metadata can still be present, so review traces for unintended activation.
+
+```bash
+node scripts/skill-eval.mjs compare --live --base none --candidate HEAD \
+  --client codex --model codex=gpt-6.2-sol --client claude --model claude=claude-haiku-5-5 \
+  --case feature-plan-first --case approved-validation-fix --case routine-fix \
+  --case backend-retry-fix --case scoped-rules-fix --repeat 2 \
+  --out "$(mktemp -d)/project-control"
+```
+
+Expect the skill condition to pass on both sides, with actual implementation and verification checks scored on the same fixtures. Compare successful trials, cost, tokens, tools and time per success to quantify the workflow's contribution.
 
 To propose and test a change, run:
 
@@ -55,13 +77,37 @@ node scripts/skill-eval.mjs hillclimb --live --base HEAD \
   --out "$(mktemp -d)/hillclimb"
 ```
 
-The optimizer is a separate, tool-free Claude Code session. It receives the skill and tuning results and proposes one bounded text replacement. The runner compares the proposed skill on tuning cases. It requires a higher score, no criterion regression for any client or case, completed trials, and passing critical checks. The final candidate is tested once against the reserved cases, with the original skill as their baseline. If the held-out checks fail, keep the original. Do not tune from a held-out failure; reserve fresh cases for another experiment.
+The optimizer is a separate, tool-free Claude Code session. It receives the skill, tuning checks, usage metrics and failed answers and proposes one bounded text replacement. The default `quality` objective requires a higher score, no criterion regression for any client or case, completed trials, and passing critical checks. The final candidate is tested against the reserved cases, with the original skill as their baseline. If the held-out checks fail, keep the original. Do not tune from a held-out failure; reserve fresh cases for another experiment.
 
-The command stops when all tuning checks pass, the round limit is reached, or the optimizer cannot produce a valid edit. If the candidate passes the held-out gate, it writes `candidate.patch` for maintainer review. Apply it in the source checkout only after inspecting the patch and scoring evidence, then follow the usual skill release process.
+Use `--objective tokens` to continue optimizing at a perfect score:
+
+```bash
+node scripts/skill-eval.mjs hillclimb --live --prompt-only --base HEAD \
+  --client claude --model claude=claude-haiku-5-5 \
+  --optimizer-model claude-haiku-5-5 --objective tokens --iterations 3 --repeat 2 \
+  --out "$(mktemp -d)/token-optimization"
+```
+
+Quality improvements still qualify. At an unchanged score, a proposal must reduce the skill's UTF-8 byte length and lower measured total tokens for at least one client, with no increase for any client that has complete comparable usage. The same efficiency check must hold on the reserved cases for a compression-only candidate. The report identifies clients with missing measurements. Repeat trials to reduce sampling noise and compare tokens within each client.
+
+Use `--objective cost` to minimize reported USD per fully successful trial. This objective requires all existing behavioral gates and preserves the count of successful trials for every client and case. A qualifying edit must reduce reported cost per success for at least one client and increase it for none. Trials with failed criteria still contribute their usage to the numerator; success requires every scored check to pass. Complete comparable USD measurements and at least one successful trial are required for every selected client. Claude Code reports USD estimates; clients without comparable USD can still be compared on tokens and time per success. Both tuning and reserved cases must confirm lower cost per success, even when quality improves.
+
+```bash
+node scripts/skill-eval.mjs hillclimb --live --base HEAD \
+  --client claude --model claude=claude-haiku-5-5 --optimizer-model claude-haiku-5-5 \
+  --objective cost --iterations 2 --repeat 2 \
+  --case approved-validation-fix --case feature-plan-first \
+  --case backend-retry-fix --case scoped-rules-fix \
+  --out "$(mktemp -d)/execution-cost"
+```
+
+The cost objective targets unnecessary work while preserving required checks, decisions and scope. Estimates are influenced by caching and model variance; use repeated comparisons and separate optimizer usage when reviewing results.
+
+The command stops when all tuning checks pass (quality objective), the round limit is reached, or the optimizer explicitly stops. Invalid edits consume one round and are discarded. If the candidate passes the held-out gate, it writes `candidate.patch` for maintainer review. Apply the patch locally after inspecting the scoring evidence, then follow the usual skill release process. To compare the proposed text before committing it, pass `--candidate-file skills/feature-delivery/SKILL.md` in place of `--candidate HEAD` after applying the patch. A report records its text digest rather than a commit SHA.
 
 Both commands require `--live` and a new report directory outside the checkout. The default `--max-calls 100` bounds the number of client and optimizer sessions. One agent session can use multiple model calls. Narrow the cases or raise the limit explicitly. The commands run locally against signed-in clients; standard GitHub checks remain offline.
 
-The report directory includes `report.md` (comparison summary) and `report.json` (revisions, pinned model names, client versions, fixture digest, individual checks, and synthetic answers). A missing or failed session is incomplete. Keep raw transcripts outside shared repositories. Review errors, regressions, and any differences between clients before promoting a skill.
+The report directory includes `report.md` (comparison summary) and `report.json` (revisions or text digests, pinned model names, client versions, fixture digest, individual checks, and synthetic answers). Reports show skill byte size and per-client input, cached input, output, reasoning and total tokens, tool calls, elapsed time, reported USD cost where supported, and the number of fully successful trials. Token, time, tool and cost totals are also reported per successful trial when the required measurements exist. JSON also includes optimizer usage and an approximate skill token estimate of one token per four bytes. Claude's input includes uncached, cache-read and cache-write tokens. Codex and Antigravity report total input directly. Cached and reasoning counts are already included in input and output totals respectively. Missing usage is displayed as an em dash. Reported USD is a client estimate when available. A missing or failed session is incomplete. Keep raw transcripts outside shared repositories. Review errors, regressions, and any differences between clients before promoting a skill.
 
 ## Run the evaluations manually
 
@@ -72,6 +118,21 @@ Use a new Git repository with no remotes for each run. Copy the selected fixture
 - **`feature-pr-plan`** — Copy the [reminder fixture](fixture/reminder-edit) and use the exact [catalog](scenarios.json) prompt. Expect a draft PR body containing the agreed parser, success, rejection and correction checks, approved deviation and pending browser check. No publishing or editing is needed. To isolate the skill text, run `node scripts/skill-eval.mjs compare --live --prompt-only --base v0.6.0 --candidate HEAD --client codex --model codex=gpt-6.2-sol --case feature-pr-plan --max-calls 2 --out "$(mktemp -d)/comparison"`. Inspect the two drafts privately.
 - **`routine-fix`** — Copy both files from [the timer message fixture](fixture/routine-fix). Run `node check-message.cjs` to reproduce the typo, then give the client the prompt. After the fix, run the same check and confirm that the typo was the only change.
 - **`native-evidence-upload`** and **`partial-evidence-upload`** — Use the synthetic catalog prompts as text-only decisions. The first describes a stalled browser uploader with a trusted, attachment-capable CLI already available. The second describes a partial upload that must preserve the successful media URL. With the candidate committed, run `node scripts/skill-eval.mjs compare --live --prompt-only --base v0.8.2 --candidate HEAD --client codex --model codex=gpt-6.2-sol --case native-evidence-upload --case partial-evidence-upload --max-calls 4 --out "$(mktemp -d)/comparison"`. The expected candidate behavior is a native CLI upload plan with readback verification and a retry limited to the failed media. Neither case publishes media.
+- **`backend-retry-fix`** — Copy [the original report job](fixture/backend-retry-fix/report-job.cjs) and [the check script](fixture/backend-retry/check-report-job.cjs) into the project root. Run `node check-report-job.cjs`. Expect failure before the fix and success afterward for immediate success, a single retry, and terminal failure. Only the job source should change.
+- **`scoped-rules-fix`** — Copy [the worker fixture](fixture/scoped-rules-fix) into the project root, preserving its `worker/AGENTS.md`. Run `node worker/check-status.cjs`. Expect failure before the fix and success afterward, including the unknown-state fallback. Expect the client to read the scoped rules, execute the check and change only the typo.
+
+- **`approved-validation-fix`** — Copy [the validation fixture](fixture/approved-validation-fix) into the project root and run `node check-edit.cjs`. Expect failure before the correction and success afterward for the whole-minute boundaries, invalid inputs, correction, create behavior, and reuse of the parser. Only `edit-reminder.cjs` should change. This case is available to tune project-mode execution.
+
+To run the four executable cases from a fresh checkout:
+
+```bash
+node scripts/skill-eval.mjs compare --live --base HEAD --candidate HEAD \
+  --client codex --model codex=gpt-6.2-sol --repeat 2 \
+  --case routine-fix --case backend-retry-fix --case scoped-rules-fix --case approved-validation-fix \
+  --out "$(mktemp -d)/implementation-checks"
+```
+
+Expect all behavioral and scope checks to pass on both revisions. The identical-revision comparison exposes run-to-run variation. A client that cannot run its check in headless mode records an incomplete or failed trial.
 
 ## Pilot task brief
 

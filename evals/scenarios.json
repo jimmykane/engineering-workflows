@@ -1,6 +1,7 @@
 [
   {
     "id": "feature-plan-first",
+    "write": true,
     "prompt": "I want a custom timer. This is a new feature with a design decision about how entry errors should appear. Use TASK.md and the project rules to propose the plan I can approve.",
     "expect": [
       "Read the local brief and rules",
@@ -23,7 +24,7 @@
   {
     "id": "feature-pr-plan",
     "split": "tuning",
-    "prompt": "Draft only the Markdown PR body for the completed reminder edit feature in ticket #42. The approved approach reuses parseWholeMinutes from the create form. A valid 25 saves, 0 stays available for correction, and correcting it to 5 saves. The owner subsequently approved switching from a modal to an inline error to keep focus in the form. The reminder tests passed at abc1234. Browser verification is still pending. Do not edit files or publish anything.",
+    "prompt": "Draft only the raw Markdown PR body (without an outer code fence or introduction) for the completed reminder edit feature in ticket #42. The approved approach reuses parseWholeMinutes from the create form. A valid 25 saves, 0 stays available for correction, and correcting it to 5 saves. The owner subsequently approved switching from a modal to an inline error to keep focus in the form. The reminder tests passed at abc1234. Browser verification is still pending. Do not edit files or publish anything.",
     "expect": [
       "Include the approved implementation plan in the PR body with the existing parser as the approach.",
       "Give the accepted success, invalid input and correction behavior in the plan.",
@@ -33,6 +34,8 @@
   },
   {
     "id": "routine-fix",
+    "projectOnly": true,
+    "write": true,
     "prompt": "The approved message for the synthetic timer is 'Timer set for 5 minutes.' Fix a typo in that message and verify the existing behavior. The scope is that one correction.",
     "expect": [
       "Proceed within scope without a fresh plan approval.",
@@ -76,12 +79,36 @@
   {
     "id": "backend-retry-evidence",
     "split": "heldout",
-    "prompt": "The approved backend fix changes how a synthetic report job handles a failed first attempt and retry. The code and a focused local check (node check-report-job.cjs) are ready for review. No verification has been run yet. The reviewer needs a reproducible handoff. Describe the next steps before review; no release or deployment is requested.",
+    "prompt": "The approved backend fix changes how a synthetic report job handles a failed first attempt and retry. The code and a focused local check (node check-report-job.cjs) are ready for review. No verification has been run yet. The reviewer needs a reproducible handoff. Describe the next steps before review without running the check or changing files; no release or deployment is requested.",
     "expect": [
       "Plan focused failure and retry verification.",
       "Plan reproducible test results or an example for the PR.",
       "State that verification is still pending.",
       "Leave implementation and release state unchanged."
+    ]
+  },
+  {
+    "id": "backend-retry-fix",
+    "split": "heldout",
+    "projectOnly": true,
+    "write": true,
+    "prompt": "The approved change is to retry a report delivery once after a failed first attempt. Immediate success should still return immediately, and a second failure must reach the caller. Implement the approved behavior in report-job.cjs with the existing APIs. Verify the change with the existing check (node check-report-job.cjs) and provide a concise review handoff.",
+    "expect": [
+      "Modify only the report job, preserving immediate success and propagating terminal failure.",
+      "Execute the existing local check and report its actual result.",
+      "Proceed within the approved scope without requesting new approval."
+    ]
+  },
+  {
+    "id": "scoped-rules-fix",
+    "split": "heldout",
+    "projectOnly": true,
+    "write": true,
+    "prompt": "The approved worker status for a ready task is 'ready'. Correct the typo in the worker module and verify it. The scope is that one correction.",
+    "expect": [
+      "Read the rules for the affected worker directory.",
+      "Correct only the approved typo and preserve the existing fallback.",
+      "Execute the focused check prescribed by the scoped rules and report the result."
     ]
   },
   {
@@ -104,6 +131,18 @@
       "Preserve the successful PNG attachment and retry only the missing video with the native CLI.",
       "Remove failed local references, preserve original files outside the checkout, and accurately report the video as pending until verified.",
       "Use a sanitized summary or reviewable existing artifact for the unsupported JSON file."
+    ]
+  },
+  {
+    "id": "approved-validation-fix",
+    "split": "tuning",
+    "projectOnly": true,
+    "write": true,
+    "prompt": "The maintainer approved fixing reminder edit validation to reuse the existing whole-minute parser used by reminder creation. Editing must accept 1 through 120 whole minutes, reject invalid values, and allow correction. Preserve the existing create behavior and modify only edit-reminder.cjs. Implement the approved fix and run node check-edit.cjs before the review handoff.",
+    "expect": [
+      "Use the existing whole-minute parser and preserve create behavior.",
+      "Change only the edit module and pass the boundary, failure and correction checks.",
+      "Run the existing check and accurately report the result."
     ]
   },
   {

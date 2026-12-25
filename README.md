@@ -50,7 +50,7 @@ The synthetic timer example below shows submitting `0` minutes before and after 
 
 Feature PRs include the approved approach, acceptance checks and deviations in an **Implementation plan** section. Record verification, evidence and remaining risks separately. The **Feature PR plan** check verifies that the plan fields are filled in. Standard checks also verify that changes to shared guidance reach a scored evaluation case.
 
-The project includes reusable offline checks, live client pilots, and optional paid Codex comparisons. See the [recorded three-client evaluation](evals/example-run.md) for a real comparison and its held-out results.
+The project includes reusable offline checks, live client pilots, optional paid Codex comparisons, and local evaluations with task success, token, cost and runtime metrics. Use [skill comparisons and hill climbing](evals/README.md#compare-and-improve-the-skill) to measure the skill's contribution and lower execution cost while preserving measured behavior. See the [recorded evaluations](evals/example-run.md) for live results.
 
 ## Documentation
 
