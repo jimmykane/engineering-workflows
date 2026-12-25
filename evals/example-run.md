@@ -112,3 +112,20 @@ node scripts/skill-eval.mjs compare --live --base "$baseline" --candidate "$base
 Expect per-client scores and usage metrics, with a patch emitted by hill climbing only if the tuning and held-out gates pass. Exact proposals and scores vary across sessions. A reviewed candidate text can also be compared with `--candidate-file`. The independently condensed candidate was retained privately as text with SHA-256 `df3dcc790da094c4355878446a2aa13a09bfaee2aceebaf8131268dbc93e4d70`.
 
 The no-skill comparison used evaluator digest `066a9f6d15748ba42100b7a961fb7e532fc3eff3a60dc22ea9a1108a78e4385f`. The corrected live optimization and condensation used `d9a0123699f165d3ae6244b49a6c46fa90fc59e2ba71444d0af228b4a031dace`. The final command-trace check used `696293c6acaa2f59d330a242ce4643dab5c72b85350b11863097ceba49759b50`. The runner evolved during the experiment to address the observed rubric ambiguity and validate command execution.
+
+## Project control and execution-cost evaluation
+
+On 25 December 2026, we used the updated shared skill from `38e919db3f86ff0645a38f426c8c2cf0a2ee5035`, after the signing and native evidence publication changes. Both the project control and cost optimization used evaluator digest `5ef9c87e20e45d138ca22ae69e4999d3d29b56d9851a63d3eb2801f53cfef172`.
+
+The matched project comparison ran five cases twice per client using Codex CLI 0.179.0 (gpt-6.2-sol) and Claude Code 2.1.337 (claude-haiku-5-5). All sessions completed, and the observed skill condition passed on both sides.
+
+| Client | Checks without skill | Checks with skill | Successful trials without skill | Successful trials with skill | Tokens per success without skill | Tokens per success with skill |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Codex | 52/52 | 52/52 | 10/10 | 10/10 | 88,048 | 103,429 |
+| Claude Code | 49/52 | 50/52 | 7/10 | 9/10 | 76,822 | 84,914 |
+
+Claude's reported cost per success rose from approximately $0.00283 to $0.00328, while seconds per success fell from 15.2 to 12.4. The control missed a task-brief read and two scoped-rules reads. One treatment trial implemented the approved validation correction but could not execute its check after a shell permission denial, which failed two critical criteria. The regression gate rejected the comparison. The independently executed reference check passed for the correction. These results show the importance of accounting for successful tasks alongside raw usage.
+
+The cost hill climb used Claude Code in project mode, with two repetitions of each selected tuning and held-out case. Its first proposal preserved 20/20 tuning checks and reduced cost per success from $0.00392 to $0.00340 (13.3%). Round two preserved all checks but increased cost relative to the first proposal and was discarded. On the reserved backend-retry and scoped-rules implementations, both skills passed 22/22 checks. Cost per success rose from $0.00337 to $0.00368 (9.3%), so the held-out cost gate rejected the candidate and emitted no patch.
+
+Repeat these experiments with the [project-control and execution-cost commands](README.md#compare-and-improve-the-skill) using the stated baseline commit in place of HEAD. The new approved-validation fixture is documented in the manual evaluation instructions. Scores, client costs and permission outcomes can vary by session.
