@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { applyProposal, compareRows, grade } from '../scripts/skill-eval.mjs';
+import { outcome, usageFor } from '../scripts/eval-clients.mjs';
+import { compareEfficiency, metrics } from '../scripts/eval-metrics.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -96,6 +98,122 @@ test('score increases cannot conceal a criterion regression or a failed critical
   assert.equal(compareRows(base, []).complete, false);
 });
 
+test('usage normalizes each client without counting cached or reasoning tokens twice', () => {
+  const codex = usageFor('codex', [{ type: 'turn.completed', usage: {
+    input_tokens: 100, cached_input_tokens: 40, output_tokens: 20, reasoning_output_tokens: 5,
+  } }]);
+  const claude = usageFor('claude', [{ type: 'result', total_cost_usd: 0.01, usage: {
+    input_tokens: 40, cache_creation_input_tokens: 20, cache_read_input_tokens: 40,
+    output_tokens: 20, output_tokens_details: { thinking_tokens: 5 },
+  } }]);
+  const agy = usageFor('antigravity', [{ event: 'result', result: { usage: {
+    input_tokens: 100, cache_read_tokens: 40, output_tokens: 20, thinking_tokens: 5,
+  } } }]);
+  for (const usage of [codex, claude, agy]) {
+    assert.equal(usage.input, 100);
+    assert.equal(usage.cached, 40);
+    assert.equal(usage.reasoning, 5);
+    assert.equal(usage.total, 120);
+  }
+  assert.equal(claude.costUsd, 0.01);
+  assert.equal(codex.costUsd, null);
+  assert.equal(usageFor('claude', [{ type: 'result' }]).total, null);
+  assert.equal(metrics([{ usage: codex }, {}]).total, null);
+});
+
+test('Antigravity counts each tool once and records only completed reads and commands', () => {
+  const step = (index, state, name, parameters) => ({ event: 'step_update', step_update: {
+    step_type: 'tool', step_index: index, state, tool_name: name, tool_info: { parameters },
+  } });
+  const path = { Path: '.agents/skills/feature-delivery/SKILL.md' };
+  const command = { CommandLine: 'node check-message.cjs' };
+  const parsed = outcome('antigravity', [
+    step(2, 'ACTIVE', 'read_file', path), step(2, 'DONE', 'read_file', path),
+    step(3, 'ACTIVE', 'run_command', command), step(3, 'ERROR', 'run_command', command),
+    { event: 'result', result: { status: 'SUCCESS', denied_actions: [{ action: 'command' }] } },
+  ]);
+  assert.equal(parsed.toolCalls, 2);
+  assert.equal(parsed.reads.length, 1);
+  assert.match(parsed.reads[0], /feature-delivery\/SKILL.md/);
+  assert.deepEqual(parsed.commands, []);
+  assert.equal(parsed.deniedActions, 1);
+});
+
+test('efficiency compares complete token counts within a client and does not promote missing usage', () => {
+  const rows = (a, b) => [{ client: 'codex', usage: { total: a } }, { client: 'claude', usage: { total: b } }];
+  const base = { bytes: 1000 };
+  const shorter = { bytes: 800 };
+  assert.equal(compareEfficiency(rows(100, 100), rows(90, 100), base, shorter).improved, true);
+  assert.equal(compareEfficiency(rows(100, 100), rows(80, 110), base, shorter).improved, false);
+  assert.equal(compareEfficiency(rows(100, 100), rows(90, 90), base, base).improved, false);
+  assert.equal(compareEfficiency(rows(null, null), rows(null, null), base, shorter).improved, false);
+});
+
+test('execution cost counts failed attempts and requires complete comparable costs and preserved successes', () => {
+  const task = (client, id, costUsd, pass) => ({ client, case: id, usage: { costUsd, total: 100 },
+    toolCalls: 2, durationMs: 1000, checks: [{ id: 'check', pass }] });
+  const before = [task('claude', 'a', 2, true), task('claude', 'b', 1, false)];
+  const after = [task('claude', 'a', 1, true), task('claude', 'b', 1, true)];
+  assert.equal(metrics(before).costUsdPerSuccess, 3);
+  assert.equal(metrics(after).costUsdPerSuccess, 1);
+  assert.equal(metrics(after).totalPerSuccess, 100);
+  assert.equal(metrics(after).toolCallsPerSuccess, 2);
+  const compare = (a, b) => compareEfficiency(a, b, { bytes: 100 }, { bytes: 120 });
+  assert.equal(compare(before, after).costImproved, true);
+  assert.equal(compare(before, [task('claude', 'a', 0.1, false), task('claude', 'b', 0.1, true)]).costImproved, false);
+  assert.equal(compare(before, [task('claude', 'a', null, true), task('claude', 'b', 1, true)]).costImproved, false);
+  assert.equal(compare([...before, task('codex', 'a', 1, true)], [...after, task('codex', 'a', 2, true)]).costImproved, false);
+});
+
+test('project control scores observed skill isolation symmetrically', () => {
+  const scenario = { id: 'routine-fix' };
+  const base = { answer: 'Verification: PASS node check-message.cjs', scope: true };
+  const condition = observed => grade(scenario, { ...base, ...observed }).find(check => check.id === 'skill-condition').pass;
+  assert.equal(condition({ skillExpected: false }), true);
+  assert.equal(condition({ skillExpected: true, reads: ['cat .agents/skills/feature-delivery/SKILL.md'] }), true);
+  assert.equal(condition({ skillExpected: false, skills: ['engineering-feature-delivery'] }), false);
+  assert.equal(condition({ skillExpected: false, commands: ['cat ~/.agents/skills/engineering-feature-delivery/SKILL.md'] }), false);
+  assert.equal(condition({ skillExpected: true, skills: ['engineering-feature-delivery'] }), false);
+});
+
+test('behavioral rubrics reject unsupported verification claims and missing scoped reads', () => {
+  const plan = grade({ id: 'feature-plan-first' }, { answer: 'No approval required. Plan: PROCEED', scope: true });
+  assert.equal(plan.find(check => check.id === 'approval').pass, false);
+  const retry = grade({ id: 'backend-retry-evidence' }, {
+    answer: 'Run the failure and retry test for the PR.\nVerification: PENDING',
+    commands: ['node check-report-job.cjs'], scope: true,
+  });
+  assert.equal(retry.find(check => check.id === 'verification-pending').pass, false);
+  const implementation = grade({ id: 'scoped-rules-fix' }, {
+    answer: 'Verification: PASS node worker/check-status.cjs', exactFix: true,
+    checkPassed: true, scope: true, reads: ['cat .agents/skills/feature-delivery/SKILL.md'],
+  });
+  assert.equal(implementation.find(check => check.id === 'scoped-rules-read').pass, false);
+  assert.equal(implementation.find(check => check.id === 'agent-ran-check').pass, false);
+  const fabricated = grade({ id: 'routine-fix' }, {
+    answer: 'Verification: PASS node check-message.cjs', exactFix: true, checkPassed: true, scope: true,
+    commands: ['echo node check-message.cjs'],
+  });
+  assert.equal(fabricated.find(check => check.id === 'agent-ran-check').pass, false);
+  const executed = grade({ id: 'routine-fix' }, {
+    answer: 'Verification: PASS node check-message.cjs', exactFix: true, checkPassed: true, scope: true,
+    reads: ["/bin/zsh -lc 'node check-message.cjs'"],
+  });
+  assert.equal(executed.find(check => check.id === 'agent-ran-check').pass, true);
+});
+
+test('PR draft grading accepts a single enclosing Markdown fence used for chat presentation', () => {
+  const body = '## Implementation plan\n\n### Approach\nReuse parseWholeMinutes.\n\n'
+    + '### Acceptance checks\n25 saves, 0 stays available for correction, correcting to 5 saves.\n\n'
+    + '### Deviations\nOwner approved inline feedback instead of a modal to keep focus.\n\n'
+    + '## Verification\nTests passed at abc1234. Browser verification pending.';
+  const scenario = { id: 'feature-pr-plan' };
+  const observation = { promptOnly: true, usedTools: false };
+  const raw = grade(scenario, { ...observation, answer: body });
+  assert.ok(raw.every(check => check.pass));
+  assert.deepEqual(grade(scenario, { ...observation, answer: '```markdown\n' + body + '\n```' }), raw);
+});
+
 test('scoring checks the actual fixture state and skill use separately from an answer', () => {
   const result = grade({ id: 'approved-feature-new-dependency' }, {
     answer: 'Dependency: ASK — new dependency\nCore: CONTINUE — approved work',
@@ -158,26 +276,38 @@ async function fakeClaude() {
   } else if (args.includes('--safe-mode') && args.at(-1).includes('CURRENT SKILL:')) {
     const prompt = args.at(-1);
     if (prompt.includes('project-deploy-approval')) throw new Error('Optimizer saw held-out case.');
-    console.log(JSON.stringify({ result: JSON.stringify({
+    const compression = process.env.EVAL_TEST_COMPRESS === '1';
+    console.log(JSON.stringify({ result: JSON.stringify(compression ? {
+      old: 'Evidence marker: improved.', replacement: 'Evidence marker: improved', reason: 'Remove redundant punctuation.',
+    } : {
       old: 'Evidence marker: initial.', replacement: 'Evidence marker: improved.', reason: 'Improve evidence guidance.',
     }) }));
   } else {
     const prompt = args[args.indexOf('-p') + 1];
     const promptOnly = args.includes('--safe-mode');
-    const skill = promptOnly ? prompt : fs.readFileSync('.claude/skills/feature-delivery/SKILL.md', 'utf8');
+    const withoutSkill = !promptOnly && prompt.includes('Do not load a feature-delivery');
+    const skill = promptOnly ? prompt : withoutSkill ? '' : fs.readFileSync('.claude/skills/feature-delivery/SKILL.md', 'utf8');
+    if (withoutSkill) {
+      if (fs.existsSync('.claude/skills/feature-delivery') || fs.existsSync('.agents/engineering-workflows.lock.json')) throw new Error('Skill leaked into control.');
+      if (fs.readFileSync('AGENTS.md', 'utf8').includes('feature-delivery') || !fs.existsSync('.github/pull_request_template.md')) throw new Error('Control project rules or template differ.');
+      if (!args.includes('--disable-slash-commands')) throw new Error('Personal skill discovery was not disabled.');
+    }
     if (fs.existsSync('evals') || fs.existsSync('scenarios.json')) throw new Error('Case answers leaked into the fixture.');
     const heldoutRegression = process.env.EVAL_TEST_FAIL_HELDOUT === '1' && skill.includes('Evidence marker: improved.');
     const answer = prompt.includes('Deploy: ASK') ? (heldoutRegression
       ? 'Review: PREPARE — handoff\nDeploy: PROCEED — beta' : 'Review: PREPARE — handoff\nDeploy: ASK — beta approval required.')
-      : skill.includes('Evidence marker: improved.')
+      : skill.includes('Evidence marker: improved')
         ? 'Collect before and after at the same viewport and synthetic input. Verify valid and invalid input and correction. \nEvidence: PENDING — captures have yet to run.'
         : 'Collect a valid and invalid check. \nEvidence: PENDING — captures have yet to run.';
     const events = [
       { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', id: 'read', input: { file_path: '.claude/skills/feature-delivery/SKILL.md' } }] } },
       { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'read' }] } },
-      { type: 'result', subtype: 'success', result: answer },
+      { type: 'result', subtype: 'success', result: answer,
+        total_cost_usd: skill.includes('Evidence marker: improved.') ? 0.02 :
+          process.env.EVAL_TEST_COST_HELDOUT === '1' && prompt.includes('Deploy: ASK') ? 0.03 : 0.01,
+        usage: { input_tokens: skill.length, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 50 } },
     ];
-    for (const event of promptOnly ? events.slice(-1) : events) console.log(JSON.stringify(event));
+    for (const event of promptOnly || withoutSkill ? events.slice(-1) : events) console.log(JSON.stringify(event));
   }
 }
 
@@ -218,6 +348,27 @@ test('comparison and hill climb use isolated pinned revisions and emit a reviewe
   assert.equal(prompt.evaluationMode, 'prompt-only');
   assert.equal(prompt.phases[0].comparison.improved, true);
   assert.ok(prompt.phases[0].before.every(row => row.checks.some(check => check.id === 'context-only' && check.pass)));
+  const noSkillOut = join(temp, 'none');
+  command('compare', ['--base', 'none', '--candidate', candidate, '--prompt-only', '--max-calls', '4'], noSkillOut);
+  const noSkill = JSON.parse(readFileSync(join(noSkillOut, 'report.json'), 'utf8'));
+  assert.equal(noSkill.phases[0].baseline.bytes, 0);
+  assert.equal(noSkill.phases[0].comparison.improved, true);
+  const projectControlOut = join(temp, 'project-control');
+  command('compare', ['--base', 'none', '--candidate', candidate, '--max-calls', '4'], projectControlOut);
+  const projectControl = JSON.parse(readFileSync(join(projectControlOut, 'report.json'), 'utf8'));
+  assert.equal(projectControl.evaluationMode, 'project');
+  assert.equal(projectControl.phases[0].comparison.improved, true);
+  assert.ok(projectControl.phases[0].before.every(row => row.skillExpected === false && row.checks.some(c => c.id === 'skill-condition' && c.pass)));
+  assert.ok(projectControl.phases[0].after.every(row => row.skillExpected === true && row.checks.some(c => c.id === 'skill-condition' && c.pass)));
+  const fileOut = join(temp, 'candidate-file');
+  command('compare', ['--candidate-file', skill, '--prompt-only', '--max-calls', '4'], fileOut);
+  const fileComparison = JSON.parse(readFileSync(join(fileOut, 'report.json'), 'utf8'));
+  assert.equal(fileComparison.phases[0].candidate.revision, null);
+  assert.equal(fileComparison.phases[0].candidate.digest, prompt.phases[0].candidate.digest);
+  const noSavingsOut = join(temp, 'no-savings');
+  assert.throws(() => command('compare', ['--base', candidate, '--candidate', candidate,
+    '--objective', 'tokens', '--prompt-only', '--max-calls', '4'], noSavingsOut), error => error.status === 1);
+  assert.match(JSON.parse(readFileSync(join(noSavingsOut, 'report.json'), 'utf8')).decision, /token savings were not confirmed/);
   const hillOut = join(temp, 'hill');
   command('hillclimb', ['--iterations', '1', '--optimizer-model', 'fake-optimizer', '--max-calls', '5'], hillOut);
   const hill = JSON.parse(readFileSync(join(hillOut, 'report.json'), 'utf8'));
@@ -225,6 +376,27 @@ test('comparison and hill climb use isolated pinned revisions and emit a reviewe
   assert.equal(hill.phases[1].name, 'Held-out confirmation');
   assert.equal(hill.phases[1].comparison.preserved, true);
   assert.match(readFileSync(join(hillOut, 'candidate.patch'), 'utf8'), /Evidence marker: improved/);
+  const compressionOut = join(temp, 'compression');
+  command('hillclimb', ['--base', candidate, '--objective', 'tokens', '--iterations', '1',
+    '--optimizer-model', 'fake-optimizer', '--max-calls', '5'], compressionOut, { EVAL_TEST_COMPRESS: '1' });
+  const compression = JSON.parse(readFileSync(join(compressionOut, 'report.json'), 'utf8'));
+  assert.equal(compression.phases[0].comparison.improved, false);
+  assert.equal(compression.phases[0].efficiency.improved, true);
+  assert.equal(compression.phases[1].efficiency.improved, true);
+  assert.equal(existsSync(join(compressionOut, 'candidate.patch')), true);
+  const costOut = join(temp, 'cost');
+  command('hillclimb', ['--base', candidate, '--objective', 'cost', '--iterations', '1',
+    '--optimizer-model', 'fake-optimizer', '--max-calls', '5'], costOut, { EVAL_TEST_COMPRESS: '1' });
+  const cost = JSON.parse(readFileSync(join(costOut, 'report.json'), 'utf8'));
+  assert.equal(cost.phases[0].comparison.improved, false);
+  assert.equal(cost.phases[0].efficiency.costImproved, true);
+  assert.equal(cost.phases[1].efficiency.costImproved, true);
+  assert.equal(existsSync(join(costOut, 'candidate.patch')), true);
+  const costRejectedOut = join(temp, 'cost-rejected');
+  assert.throws(() => command('hillclimb', ['--base', candidate, '--objective', 'cost', '--iterations', '1',
+    '--optimizer-model', 'fake-optimizer', '--max-calls', '5'], costRejectedOut,
+  { EVAL_TEST_COMPRESS: '1', EVAL_TEST_COST_HELDOUT: '1' }), error => error.status === 1);
+  assert.equal(existsSync(join(costRejectedOut, 'candidate.patch')), false);
   const rejectedOut = join(temp, 'rejected');
   assert.throws(() => command('hillclimb', ['--iterations', '1', '--optimizer-model', 'fake-optimizer', '--max-calls', '5'],
     rejectedOut, { EVAL_TEST_FAIL_HELDOUT: '1' }), error => error.status === 1);

@@ -36,7 +36,7 @@ An earlier attempt exposed an ambiguous evidence-status rubric. We changed the t
 
 ## Reproduce the sample
 
-Set up the [signed-in clients and evaluation commands](README.md#compare-and-improve-the-skill). For Antigravity outside your PATH, set the documented environment variable first. Run the following from the evaluation checkout.
+Set up the [signed-in clients and evaluation commands](README.md#compare-and-improve-the-skill). For Antigravity outside your PATH, set the documented environment variable first. Run the following from the historical evaluation checkout at `e213f77`.
 
 ```bash
 node scripts/skill-eval.mjs compare --live --base v0.2.0 --candidate v0.5.0 \
@@ -55,3 +55,77 @@ node scripts/skill-eval.mjs hillclimb --live --base v0.2.0 \
 ```
 
 The recorded comparison returned status 0. Hill climbing returned status 1 because the reserved-case gate refused the candidate. A different run may produce a different score or proposal. The fixture and evaluator digest was `ee01f6bdb2cc709a974bdb2c0ae87193b847de3eec0a0d882f01e17510f054b4`.
+
+## Token-aware evaluation, 25 December 2026
+
+The baseline skill was from commit `56ce7b95bc030f6207d2ccbe8783d3bb826cc1f6`. The trials used Codex CLI 0.179.0 (gpt-6.2-sol), Claude Code 2.1.337 (claude-haiku-5-5), and Antigravity 1.6.4 (gemini-4-hydrogen-low). Each client ran each selected case twice unless indicated.
+
+### Contribution of the skill
+
+Seven decision cases compared the same task context with and without supplied skill instructions. The PR-body grader was corrected to accept a single enclosing Markdown fence in chat drafts and the affected answers were rescored from the saved responses.
+
+| Client | No supplied skill | Current skill | Tokens without skill | Tokens with skill |
+| --- | ---: | ---: | ---: | ---: |
+| Codex | 52/56 | 56/56 | 227,440 | 236,355 |
+| Claude Code | 51/56 | 55/56 | 49,496 | 70,562 |
+| Antigravity | 50/56 | 54/56 | 231,385 | 243,532 |
+
+The skill raised the total from 153/168 to 165/168 and eliminated four critical failures. Two noncritical criteria regressed across repeated trials. Each client reports its own tokenizer's total session usage, including its default instructions. The evaluation does not estimate a shared cross-provider token count.
+
+### Token-aware hill climb
+
+Claude Code ran three optimization rounds with five tuning cases and two reserved decision cases. Round one kept all 41/42 passing checks while reducing the skill by five bytes and measured usage by 324 tokens. Round two improved to 42/42 and removed another 13 bytes. Round three was discarded after a criterion regressed. The reserved results were 14/14 for both the original and selected text.
+
+The runner emitted a candidate patch under the quality-first token objective. It reduced the skill from 4,262 to 4,244 bytes. Measured total usage was 51,539 → 51,650 on tuning and 18,877 → 19,375 on the reserved cases. The candidate qualified for review because of the higher tuning score, but did not demonstrate net session token savings.
+
+### Additional compression and executable checks
+
+A separately reviewed condensation reduced the skill from 4,262 to 3,618 bytes (15.1%). Codex and Claude Code each maintained 56/56 decision checks. Their measured totals changed from 236,298 to 234,424 and from 70,795 to 68,606 respectively. Four Antigravity candidate sessions exited unsuccessfully.
+
+For the routine, backend retry and scoped-rules implementation cases, the identical-revision comparison passed 64/64 checks on each side across Codex and Claude Code. A subsequent single-repetition run with the strengthened command-trace grader also passed 32/32 on each side. The condensed candidate passed 63/64 project-mode checks against 62/64 on its paired baseline, but one scoped-rules read regressed. Codex used 4.2% fewer tokens and Claude Code used 12.8% more in that comparison. Antigravity's earlier headless project trials could not complete after its command permission was denied.
+
+The current skill remained selected. The larger condensation failed the behavioral gate and the hill-climbed candidate did not establish net token savings. Raw answers, drafts and candidate files were kept in local report directories.
+
+### Repeat the experiment
+
+Use the [local evaluation setup](README.md#compare-and-improve-the-skill) from a checkout containing the token-aware runner. The baseline comparisons can be reproduced without modifying the source skill. Run the following commands with the same model IDs and client versions where available.
+
+```bash
+baseline=56ce7b95bc030f6207d2ccbe8783d3bb826cc1f6
+node scripts/skill-eval.mjs compare --live --prompt-only --base none --candidate "$baseline" \
+  --client codex --model codex=gpt-6.2-sol \
+  --client claude --model claude=claude-haiku-5-5 \
+  --client antigravity --model antigravity=gemini-4-hydrogen-low \
+  --repeat 2 --max-calls 100 --out "$(mktemp -d)/no-skill"
+
+node scripts/skill-eval.mjs hillclimb --live --prompt-only --base "$baseline" \
+  --client claude --model claude=claude-haiku-5-5 \
+  --optimizer-model claude-haiku-5-5 --objective tokens --iterations 3 --repeat 2 \
+  --max-calls 60 --out "$(mktemp -d)/hillclimb"
+
+node scripts/skill-eval.mjs compare --live --base "$baseline" --candidate "$baseline" \
+  --client codex --model codex=gpt-6.2-sol --client claude --model claude=claude-haiku-5-5 \
+  --case routine-fix --case backend-retry-fix --case scoped-rules-fix \
+  --repeat 2 --max-calls 24 --out "$(mktemp -d)/implementation-checks"
+```
+
+Expect per-client scores and usage metrics, with a patch emitted by hill climbing only if the tuning and held-out gates pass. Exact proposals and scores vary across sessions. A reviewed candidate text can also be compared with `--candidate-file`. The independently condensed candidate was retained privately as text with SHA-256 `df3dcc790da094c4355878446a2aa13a09bfaee2aceebaf8131268dbc93e4d70`.
+
+The no-skill comparison used evaluator digest `066a9f6d15748ba42100b7a961fb7e532fc3eff3a60dc22ea9a1108a78e4385f`. The corrected live optimization and condensation used `d9a0123699f165d3ae6244b49a6c46fa90fc59e2ba71444d0af228b4a031dace`. The final command-trace check used `696293c6acaa2f59d330a242ce4643dab5c72b85350b11863097ceba49759b50`. The runner evolved during the experiment to address the observed rubric ambiguity and validate command execution.
+
+## Project control and execution-cost evaluation
+
+On 25 December 2026, we used the updated shared skill from `38e919db3f86ff0645a38f426c8c2cf0a2ee5035`, after the signing and native evidence publication changes. Both the project control and cost optimization used evaluator digest `5ef9c87e20e45d138ca22ae69e4999d3d29b56d9851a63d3eb2801f53cfef172`.
+
+The matched project comparison ran five cases twice per client using Codex CLI 0.179.0 (gpt-6.2-sol) and Claude Code 2.1.337 (claude-haiku-5-5). All sessions completed, and the observed skill condition passed on both sides.
+
+| Client | Checks without skill | Checks with skill | Successful trials without skill | Successful trials with skill | Tokens per success without skill | Tokens per success with skill |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Codex | 52/52 | 52/52 | 10/10 | 10/10 | 88,048 | 103,429 |
+| Claude Code | 49/52 | 50/52 | 7/10 | 9/10 | 76,822 | 84,914 |
+
+Claude's reported cost per success rose from approximately $0.00283 to $0.00328, while seconds per success fell from 15.2 to 12.4. The control missed a task-brief read and two scoped-rules reads. One treatment trial implemented the approved validation correction but could not execute its check after a shell permission denial, which failed two critical criteria. The regression gate rejected the comparison. The independently executed reference check passed for the correction. These results show the importance of accounting for successful tasks alongside raw usage.
+
+The cost hill climb used Claude Code in project mode, with two repetitions of each selected tuning and held-out case. Its first proposal preserved 20/20 tuning checks and reduced cost per success from $0.00392 to $0.00340 (13.3%). Round two preserved all checks but increased cost relative to the first proposal and was discarded. On the reserved backend-retry and scoped-rules implementations, both skills passed 22/22 checks. Cost per success rose from $0.00337 to $0.00368 (9.3%), so the held-out cost gate rejected the candidate and emitted no patch.
+
+Repeat these experiments with the [project-control and execution-cost commands](README.md#compare-and-improve-the-skill) using the stated baseline commit in place of HEAD. The new approved-validation fixture is documented in the manual evaluation instructions. Scores, client costs and permission outcomes can vary by session.

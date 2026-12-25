@@ -6,7 +6,7 @@ import { grade, promptFor } from './skill-eval.mjs';
 
 const catalog = JSON.parse(readFileSync(new URL('../evals/scenarios.json', import.meta.url), 'utf8'));
 // Only text decisions are eligible for the hosted runner. Never read a PR's case definitions.
-export const decisions = catalog.filter(item => item.id !== 'routine-fix');
+export const decisions = catalog.filter(item => !item.projectOnly);
 const shared = ['skills/feature-delivery/SKILL.md', 'templates/AGENTS.md'];
 const extra = {
   'feature-pr-plan': ['templates/pull_request_template.md'],
