@@ -10,6 +10,8 @@ The check looks for filled-in approach, acceptance checks and deviations. The re
 
 Standard checks verify that changed shared guidance reaches a scored evaluation case. To measure behavior, the owner can [run one Codex comparison on GitHub](../evals/README.md#manual-github-comparison). Paid evaluations are optional.
 
+For material changes to shared workflow decisions, add or revise a scored synthetic regression, run a focused live comparison, and record a bounded hill-climb with a reserved case or a specific reason it could not run. Adopt an optimizer edit only if the held-out gates pass and the maintainer-reviewed diff stays in scope. Wording and link corrections without changed behavior need only the applicable offline checks.
+
 Use the [skill comparison and hill-climbing commands](../evals/README.md#compare-and-improve-the-skill) to compare skill revisions against the same cases and test narrowly scoped skill improvements before proposing a release. Use the project control to measure the workflow's contribution, the token objective to test shorter instructions, and the cost objective to reduce reported cost per successful task while preserving measured behavior. See the [recorded evaluations](../evals/example-run.md).
 
 ## Release process
