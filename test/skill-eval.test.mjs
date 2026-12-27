@@ -286,6 +286,8 @@ async function fakeClaude() {
     console.log('fake-client 1');
   } else if (args.includes('--safe-mode') && args.at(-1).includes('CURRENT SKILL:')) {
     const prompt = args.at(-1);
+    const optimizerSystem = args[args.indexOf('--system-prompt') + 1];
+    if (!optimizerSystem?.includes('CURRENT SKILL is the complete source text') || args[args.indexOf('--tools') + 1] !== '') throw new Error('Optimizer role or tool isolation missing.');
     if (prompt.includes('project-deploy-approval')) throw new Error('Optimizer saw held-out case.');
     const compression = process.env.EVAL_TEST_COMPRESS === '1';
     console.log(JSON.stringify({ result: JSON.stringify(compression ? {
