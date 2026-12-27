@@ -29,6 +29,8 @@ on:
           - partial-evidence-upload
           - required-signing-unavailable
           - incoming-signature-review
+          - ticket-completion-staged
+          - ticket-completion-ready
 
 concurrency:
   group: codex-skill-evaluation

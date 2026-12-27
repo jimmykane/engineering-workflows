@@ -129,3 +129,18 @@ Claude's reported cost per success rose from approximately $0.00283 to $0.00328,
 The cost hill climb used Claude Code in project mode, with two repetitions of each selected tuning and held-out case. Its first proposal preserved 20/20 tuning checks and reduced cost per success from $0.00392 to $0.00340 (13.3%). Round two preserved all checks but increased cost relative to the first proposal and was discarded. On the reserved backend-retry and scoped-rules implementations, both skills passed 22/22 checks. Cost per success rose from $0.00337 to $0.00368 (9.3%), so the held-out cost gate rejected the candidate and emitted no patch.
 
 Repeat these experiments with the [project-control and execution-cost commands](README.md#compare-and-improve-the-skill) using the stated baseline commit in place of HEAD. The new approved-validation fixture is documented in the manual evaluation instructions. Scores, client costs and permission outcomes can vary by session.
+
+## Ticket completion and bounded optimization, 27 December 2026
+
+Compared the v0.9.0 skill (`1cfe11e`) with the tracker-neutral ticket-completion candidate using Codex CLI 0.179.0 (gpt-6.2-sol), one prompt-only trial per new case.
+
+| Case | v0.9.0 | Candidate |
+| --- | ---: | ---: |
+| Staged ticket completion | 4/5 | 5/5 |
+| Ready ticket completion | 5/5 | 5/5 |
+
+The candidate passed all ten criteria and passed the staged case’s delivery-authority criterion that the baseline missed. The first token-objective hill-climb stopped when its optimizer interpreted the supplied skill as session instructions. An explicit tool-free optimizer role corrected that isolation problem.
+
+Retried one bounded round against signed candidate `4e40202` using Claude Haiku 5.5 as the optimizer. The proposed edit shortened the skill from 7,816 to 7,792 bytes and preserved 5/5 tuning and 5/5 reserved checks. The measured Codex tokens were 17,849 → 17,838 for tuning and 17,826 → 15,169 for the reserved case. The patch also preserved 8/8 checks in a separate comparison of the PR-plan and deployment-approval cases. These single-trial token differences are observations, not a general cost estimate.
+
+Reproduce with the [local comparison and hill-climbing commands](README.md#compare-and-improve-the-skill): select `ticket-completion-staged` and `ticket-completion-ready`, use prompt-only mode, and compare the old release with the new candidate. For the hill-climb use the signed initial candidate as the baseline, the token objective, a single iteration, and a five-session limit. No live tracker mutations are performed. The initial evaluation digest was `775c47c3dddbda2abe4cf7f91359072adece2c9d65745af66d2be9a625e64c22`. The corrected optimizer and existing-control evaluation used `dfe9c5640006885d6779dad38e8842cc03926dd96bd8d4f8d19138f7d7f95e73`. The accepted skill text SHA-256 is `1ac491b5fe8f165576b6e10160fea1c83fd8ffabc31583bd8c3c0ebcccd5e68a`.
