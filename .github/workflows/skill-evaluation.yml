@@ -31,6 +31,7 @@ on:
           - incoming-signature-review
           - ticket-completion-staged
           - ticket-completion-ready
+          - pr-delivery-handoff
 
 concurrency:
   group: codex-skill-evaluation

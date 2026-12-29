@@ -6,6 +6,8 @@ For feature PRs, use a `feat:` title or the `feature` label and fill out the [PR
 
 The check looks for filled-in approach, acceptance checks and deviations. The reviewer judges whether the content matches the approved plan. Editing the PR description reruns the check without a new commit.
 
+The template also prompts for ticket disposition, incoming signature verification when required, and independent acceptance when the project adopts it. Record these in the existing ticket and verification sections. They do not add mandatory fields to the feature PR plan check.
+
 ## Independent product acceptance (optional)
 
 The shared skill and feature PR plan already call for observable acceptance checks. For a meaningful behavior change, state the expected main and failure outcomes in the approved plan. A project may choose an independent tester to exercise those outcomes after successful CI. Use the same reviewed revision, trusted test environment and synthetic evidence. For UI work, exercise the user journey; for library or backend work, exercise the relevant consumer contract or integration. Report accepted, acceptance failed, or manual verification needed, with the tested revision, criteria, evidence and remaining gaps. Static review and passing CI alone do not demonstrate a user journey unless the existing tests actually cover the specified outcomes. Keep acceptance advisory unless the project explicitly adopts a merge gate. Routine formatting and documentation changes do not need a separate acceptance run.
@@ -16,7 +18,7 @@ Standard checks verify that changed shared guidance reaches a scored evaluation 
 
 For material changes to shared workflow decisions, add or revise a scored synthetic regression, run a focused live comparison, and record a bounded hill-climb with a reserved case or a specific reason it could not run. Adopt an optimizer edit only if the held-out gates pass and the maintainer-reviewed diff stays in scope. Wording and link corrections without changed behavior need only the applicable offline checks.
 
-Use the [skill comparison and hill-climbing commands](../evals/README.md#compare-and-improve-the-skill) to compare skill revisions against the same cases and test narrowly scoped skill improvements before proposing a release. Use the project control to measure the workflow's contribution, the token objective to test shorter instructions, and the cost objective to reduce reported cost per successful task while preserving measured behavior. See the [recorded evaluations](../evals/example-run.md).
+Use the [skill comparison and hill-climbing commands](../evals/README.md#compare-and-improve-the-skill) to compare skill revisions against the same cases and test narrowly scoped skill improvements before proposing a release. [Preview the evaluation](../evals/README.md#preview-an-evaluation) to check revisions, selected cases and session budgets before running it. Use the project control to measure the workflow's contribution, the token objective to test shorter instructions, and the cost objective to reduce reported cost per successful task while preserving measured behavior. See the [recorded evaluations](../evals/example-run.md).
 
 ## Release process
 

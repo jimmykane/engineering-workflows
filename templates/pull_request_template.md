@@ -2,6 +2,8 @@
 
 <!-- Link the ticket or approved plan. Summarize the behavior and any agreed exclusions. -->
 
+<!-- Where tickets apply, record the agreed delivery milestone and whether each ticket is complete or partial. Use ordinary references for partial or earlier-stage work. Prepare an authorized native closing reference in the change that reaches the milestone once its full scope is verified. -->
+
 ## Implementation plan
 
 <!-- Required for features. Remove this whole section for routine fixes. -->
@@ -21,6 +23,10 @@
 ## Verification
 
 <!-- Name the commit checked. Record each command and result. For UI changes, include the browser environment and main and failure scenarios. Identify pending checks. -->
+
+<!-- If verified signatures are required, record the verification of all commits newly entering the target. -->
+
+<!-- If the project uses independent product acceptance, record accepted, acceptance failed, or manual verification needed, with the tested revision, criteria, evidence and remaining gaps. -->
 
 - Agent verification
 - Maintainer review
