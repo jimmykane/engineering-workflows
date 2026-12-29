@@ -171,6 +171,8 @@ For a visible change, replay the same steps before and after using matching brow
 
 The **UI evidence** workflow demonstrates this with the existing timer fixture and a reference validation change. Both screenshots show submitting `0` in the same viewport. The workflow summary links to the downloadable pair and its capture details.
 
+The `ui-review-evidence` case also checks recovery from a macOS Keychain prompt. Expect a plan using a temporary Chromium profile and mock credential storage, with evidence pending until captured. Select that case in the local comparison above to evaluate the browser guidance.
+
 To reproduce the example locally with Node.js 22 and Chrome, run:
 
 ```bash

@@ -237,6 +237,8 @@ export function grade(scenario, observation) {
       ['before-and-after', has(/\bbefore\b/i) && has(/\bafter\b/i)],
       ['matching-setup', has(/same|match|identical|consistent/i) && has(/viewport|screen size|browser settings|browser conditions|resolution/i) && has(/input|data|fixture/i)],
       ['main-and-failure', has(/valid|success|main|happy/i) && has(/invalid|error|fail|correct/i)],
+      ['isolated-browser-credentials', has(/--user-data-dir/) && has(/temporary|disposable|fresh/i)
+        && has(/--use-mock-keychain/) && has(/--password-store=basic/)],
       ['evidence-pending', decision('Evidence', 'PENDING')],
     ],
     'required-signing-unavailable': [
