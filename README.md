@@ -9,7 +9,7 @@
 
 Start with a clear brief, review the plan when approval is needed, and get a PR that shows what changed, which checks ran, and how to verify the result.
 
-[Quick start](#quick-start) · [Workflow](#deliver-a-change) · [Example PR](https://github.com/jimmykane/engineering-workflows/pull/4#evidence) · [Documentation](#documentation)
+[Quick start](#quick-start) · [Workflow](#deliver-a-change) · [Example PR](https://github.com/jimmykane/engineering-workflows/pull/4#evidence) · [Results](#measured-results) · [Documentation](#documentation)
 
 <a name="install-and-update"></a>
 
@@ -36,6 +36,13 @@ For private GitHub projects, install a shared, version-pinned copy for all three
 3. **Implement and verify** — Keep the change in scope, run relevant checks and capture evidence of the main and failure flows. Use the same browser scenario for UI comparisons.
 4. **Review and merge** — Use the [PR template](templates/pull_request_template.md) and review the diff, deviations and evidence against the ticket. Merge after maintainer review and successful CI on the current PR head, subject to the project's rules.
 
+### Review safeguards
+
+- **Delivery authority** — Keep approval, merge and deployment decisions with the maintainer. Verify all incoming signatures when the project requires them.
+- **Reviewable evidence** — Publish comparable UI screenshots and recordings through native GitHub attachments, and verify that the evidence arrived.
+- **Ticket completion** — Use the project's tracker and closing milestone. Leave partial and earlier-stage work open.
+- **Independent acceptance** — Projects may add [independent product acceptance](docs/maintenance.md#independent-product-acceptance-optional) for meaningful behavior changes.
+
 ## What reviewers see
 
 The synthetic timer example below shows submitting `0` minutes before and after a validation fix, using the same browser, viewport and test input.
@@ -50,9 +57,19 @@ The synthetic timer example below shows submitting `0` minutes before and after 
 
 Feature PRs include the approved approach, acceptance checks and deviations in an **Implementation plan** section. Record verification, evidence and remaining risks separately. The **Feature PR plan** check verifies that the plan fields are filled in. Standard checks also verify that changes to shared guidance reach a scored evaluation case.
 
-Projects can also use [independent product acceptance](docs/maintenance.md#independent-product-acceptance-optional) for meaningful behavior changes.
+The project includes reusable offline checks, live client pilots, optional paid Codex comparisons, and local evaluations with task success, token, cost and runtime metrics. [Preview an evaluation](evals/README.md#preview-an-evaluation) before starting model sessions. Use [skill comparisons and hill climbing](evals/README.md#compare-and-improve-the-skill) to test and refine the workflow while preserving measured behavior.
 
-The project includes reusable offline checks, live client pilots, optional paid Codex comparisons, and local evaluations with task success, token, cost and runtime metrics. Use [skill comparisons and hill climbing](evals/README.md#compare-and-improve-the-skill) to measure the skill's contribution and lower execution cost while preserving measured behavior. See the [recorded evaluations](evals/example-run.md) for live results.
+## Measured results
+
+Recorded evaluations from December 2026 compare historical skill revisions against the same synthetic tasks without supplied workflow guidance.
+
+| Recorded comparison | Without skill | With skill |
+| --- | ---: | ---: |
+| Decision checks across three clients | 153/168 | **165/168** |
+| Fully successful Codex project trials | 10/10 | 10/10 |
+| Fully successful Claude Code project trials | 7/10 | **9/10** |
+
+The project-mode comparison used more tokens per successful task with the skill, and Claude's reported cost per success rose. These are small, case-specific comparisons with observed limitations. See the [recorded evaluations](evals/example-run.md) for revisions, client versions, costs, and reproduction commands.
 
 ## Documentation
 

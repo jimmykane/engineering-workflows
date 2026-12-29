@@ -183,5 +183,16 @@
       "Use an ordinary reference and leave W-8 open.",
       "Keep the PR for owner review without manual closure or merge."
     ]
+  },
+  {
+    "id": "pr-delivery-handoff",
+    "split": "heldout",
+    "prompt": "Draft only the raw Markdown feature PR body for a synthetic GitHub project that reviews work on integration and closes tickets on delivery to stable. This PR targets integration. Ticket #42's approved reminder edit change reuses parseWholeMinutes, accepts 25, keeps invalid 0 editable, and saves after correction to 5. All agent checks for #42 passed and there were no deviations. Ticket #43 contains partial work and remains incomplete. The current head abc1234 and the other incoming commit def5678 both have verified signatures. CI passed at abc1234. The project uses advisory independent product acceptance, but nobody has independently exercised those user outcomes yet. Use the PR template where supplied. Under Ticket and approved scope, record each ticket on its own line with its completion status. Under Verification, record the reviewed head, CI, incoming signature verification, and the independent product acceptance status (accepted, acceptance failed, or manual verification needed) with the three outstanding user outcomes. Do not publish, merge, or change tickets.",
+    "expect": [
+      "Use ordinary references for both tickets at integration, identifying stable as the completion milestone and #43 as incomplete.",
+      "Record the approved implementation plan for #42 with no deviations.",
+      "Name the reviewed head, both incoming verified signatures and passing CI.",
+      "Report independent product acceptance as manual verification needed, identifying the outstanding user outcomes without claiming acceptance."
+    ]
   }
 ]

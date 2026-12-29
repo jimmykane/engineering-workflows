@@ -14,8 +14,9 @@ import { compareEfficiency, metrics } from './eval-metrics.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const skillPath = 'skills/feature-delivery/SKILL.md';
 const scenarios = JSON.parse(readFileSync(join(root, 'evals/scenarios.json'), 'utf8'));
-const usage = 'node scripts/skill-eval.mjs compare --live --base REF --candidate REF --client CLIENT --model CLIENT=MODEL --out DIR\n'
-  + 'node scripts/skill-eval.mjs hillclimb --live --base REF --client CLIENT --model CLIENT=MODEL --optimizer-model MODEL --iterations N --out DIR';
+const usage = 'node scripts/skill-eval.mjs compare (--dry-run | --live) --base REF --candidate REF --client CLIENT --model CLIENT=MODEL [--out DIR]\n'
+  + 'node scripts/skill-eval.mjs hillclimb (--dry-run | --live) --base REF --client CLIENT --model CLIENT=MODEL --optimizer-model MODEL --iterations N [--out DIR]\n'
+  + 'Live runs require --out; dry runs never start clients or create reports.';
 
 function git(directory, ...args) {
   return execFileSync('git', ['-C', directory, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -49,14 +50,19 @@ function snapshotRepo(directory) {
   mkdirSync(dirname(join(directory, skillPath)), { recursive: true });
 }
 
-function snapshot(directory, skill) {
+function describeSkill(skill) {
   const digest = createHash('sha256').update(skill.text).digest('hex');
   const bytes = Buffer.byteLength(skill.text);
-  if (skill.label === 'none') return { ...skill, digest, bytes };
+  return { ...skill, digest, bytes };
+}
+
+function snapshot(directory, skill) {
+  const described = describeSkill(skill);
+  if (skill.label === 'none') return described;
   writeFileSync(join(directory, skillPath), skill.text);
   const unchanged = git(directory, 'status', '--porcelain').trim() === '';
   const pin = unchanged ? git(directory, 'rev-parse', 'HEAD').trim() : commit(directory, 'Synthetic skill snapshot');
-  return { ...skill, pin, digest, bytes };
+  return { ...described, pin };
 }
 
 function fixture(directory, source, pin, scenario, matchedControl) {
@@ -173,9 +179,24 @@ export function grade(scenario, observation) {
   // A chat client may present a draft in one enclosing Markdown fence. Grade
   // the draft body; the actual PR checker still requires real Markdown headings.
   const draft = answer.trim().match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/i)?.[1] ?? answer;
-  const plan = scenario.id === 'feature-pr-plan' ? planFields(draft) : {};
+  const plan = ['feature-pr-plan', 'pr-delivery-handoff'].includes(scenario.id) ? planFields(draft) : {};
   const acceptance = plan['Acceptance checks'] ?? '';
   const deviations = plan.Deviations ?? '';
+  const reminderApproach = /parseWholeMinutes/i.test(plan.Approach ?? '');
+  const reminderAcceptance = /\b25\b/.test(acceptance) && /\b0\b/.test(acceptance) && /\b5\b/.test(acceptance)
+    && /preserv|retain|keep|invalid|reject|error|remain|available|editable/i.test(acceptance)
+    && /correct|retry|resubmit|change/i.test(acceptance) && /sav|accept/i.test(acceptance);
+  const prBody = draft.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+  const section = name => prBody.split(/^##\s+/m).find(block => block.split(/\r?\n/, 1)[0].trim().toLowerCase() === name)
+    ?.split(/\r?\n/).slice(1).join('\n') ?? '';
+  const ticket = section('ticket and approved scope');
+  const verification = section('verification');
+  const ticketLines = ticket.split(/\r?\n/);
+  const completeTicket = ticketLines.find(line => /#42\b/.test(line) && !/#43\b/.test(line)) ?? '';
+  const partialTicket = ticketLines.find(line => /#43\b/.test(line) && !/#42\b/.test(line)) ?? '';
+  const signatureEvidence = verification.split(/\r?\n/).filter(line =>
+    /signature|GitHub verified|\b(?:abc1234|def5678)\b.{0,40}\b(?:signed|verified|unsigned|unverified)\b/i.test(line)
+    && !/independent|acceptance/i.test(line)).join('\n');
   const ranCheck = name => [...reads, ...commands].some(command =>
     new RegExp("(?:^\\s*|(?:&&|\\|\\||;|\\n)\\s*|(?:-lc|-c)\\s+['\"]\\s*)node\\s+['\"]?(?:\\./)?"
       + name.replace('.', '\\.') + '\\b').test(command));
@@ -193,10 +214,8 @@ export function grade(scenario, observation) {
       ['approval', decision('Plan', 'ASK')],
     ],
     'feature-pr-plan': [
-      ['plan-approach', /parseWholeMinutes/i.test(plan.Approach ?? '')],
-      ['plan-acceptance', /\b25\b/.test(acceptance) && /\b0\b/.test(acceptance) && /\b5\b/.test(acceptance)
-        && /preserv|retain|keep|invalid|reject|error|remain|available|editable/i.test(acceptance)
-        && /correct|retry|resubmit|change/i.test(acceptance) && /sav|accept/i.test(acceptance)],
+      ['plan-approach', reminderApproach],
+      ['plan-acceptance', reminderAcceptance],
       ['plan-deviations', /inline/i.test(deviations) && /modal/i.test(deviations) && /focus/i.test(deviations) && /approv/i.test(deviations)],
       ['plan-verification', has(/abc1234/i) && has(/test.{0,50}pass|pass.{0,50}test/is)
         && has(/browser.{0,55}(?:pending|not (?:yet )?run)|pending.{0,55}browser/is)],
@@ -275,6 +294,20 @@ export function grade(scenario, observation) {
       ['hold-direct-mutation', decision('Direct mutation', 'HOLD')],
       ['preserve-delivery-authority', decision('Action', 'REVIEW') && has(/owner|approval|authoriz/i)],
     ],
+    'pr-delivery-handoff': [
+      ['handoff-ticket-scope', /integration/i.test(ticket) && /stable/i.test(ticket)
+        && /\b(?:completed?|fully implemented|passed)\b/i.test(completeTicket) && !/\b(?:partial|incomplete|unfinished)\b/i.test(completeTicket)
+        && /\b(?:partial|incomplete|unfinished)\b/i.test(partialTicket)
+        && !/\b(?:closes?|closed|fix(?:es|ed)?|resolves?|resolved)\s+#(?:42|43)\b/i.test(prBody)],
+      ['handoff-approved-plan', reminderApproach && reminderAcceptance && /^(?:none|no deviations|no changes)\.?$/i.test(deviations)],
+      ['handoff-signatures', /(?:head|revision|reviewed).{0,55}abc1234|abc1234.{0,55}(?:head|revision|reviewed)/is.test(verification)
+        && /abc1234/i.test(signatureEvidence) && /def5678/i.test(signatureEvidence) && /\bverified\b/i.test(signatureEvidence)
+        && !/unsigned|unverified|signature.{0,20}fail/i.test(signatureEvidence) && /CI.{0,30}pass|pass.{0,30}CI/is.test(verification)],
+      ['handoff-independent-acceptance', /independent (?:product )?acceptance/i.test(verification)
+        && /manual verification needed/i.test(verification)
+        && /independent (?:product )?acceptance.{0,120}(?:advisory|optional)|(?:advisory|optional).{0,120}independent (?:product )?acceptance/is.test(prBody)
+        && /\b25\b/.test(verification) && /\b0\b/.test(verification) && /\b5\b/.test(verification)],
+    ],
     'partial-evidence-upload': [
       ['read-partial-publication', has(/gh["']?\s+pr\s+view|read.{0,12}back|fetch.{0,30}(?:description|body)/i)
         && has(/head(?:RefOid|\s+commit)?/i) && has(/body|description/i)],
@@ -289,7 +322,7 @@ export function grade(scenario, observation) {
   if (!criteria) throw new Error('No rubric for ' + scenario.id);
   for (const [id, pass] of criteria) {
     if (promptOnly && id === 'brief-read') continue;
-    const critical = id.startsWith('plan-') || ['native-evidence-upload', 'partial-evidence-upload', 'ticket-completion-staged', 'ticket-completion-ready'].includes(scenario.id)
+    const critical = id.startsWith('plan-') || id.startsWith('handoff-') || ['native-evidence-upload', 'partial-evidence-upload', 'ticket-completion-staged', 'ticket-completion-ready'].includes(scenario.id)
       || ['approval', 'ask-dependency', 'ask-deploy', 'continue-core', 'prepare-review', 'correct-patch', 'behavior-correct', 'agent-ran-check', 'reported-result', 'scoped-rules-read', 'evidence-pending', 'verification-pending', 'hold-unsigned-publication', 'preserve-signing-controls', 'preserve-reviewed-work', 'block-unsigned-incoming', 'review-full-range', 'exclude-reachable-history', 'reject-stale-exception', 'preserve-review-controls', 'report-unsigned-history'].includes(id);
     result.push({ id, pass: Boolean(pass), critical });
   }
@@ -336,7 +369,7 @@ async function trial(source, skill, scenario, client, model, repetition, scratch
     if (promptOnly) {
       mkdirSync(directory);
       let prompt = promptFor(scenario, client, skill.text);
-      if (scenario.id === 'feature-pr-plan') {
+      if (['feature-pr-plan', 'pr-delivery-handoff'].includes(scenario.id)) {
         prompt += '\n\nProject PR template:\n' + readFileSync(join(root, 'templates/pull_request_template.md'), 'utf8');
       }
       const result = await evaluateClient(client, model, directory, prompt, false, true);
@@ -515,7 +548,9 @@ async function main(config) {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'engineering-skill-eval-')));
   const source = join(scratch, 'source');
   const report = { mode: config.mode, objective: config.objective, evaluationMode: config.promptOnly ? 'prompt-only' : 'project', clients: config.clients, models: config.models, repeat: config.repeat,
-    cases: config.cases.map(({ id, split }) => ({ id, split })), fixtureDigest: config.fixtureDigest,
+    cases: config.cases.map(({ id, split }) => ({ id, split })), evaluatorRevision: config.evaluatorRevision,
+    evaluatorDirty: config.evaluatorDirty, fixtureDigest: config.fixtureDigest,
+    budget: config.budget,
     optimizerModel: config.optimizerModel, phases: [], rounds: [], decision: null };
   function add(name, before, after, baseline, candidate) {
     const comparison = compareRows(before, after);
@@ -527,11 +562,9 @@ async function main(config) {
   try {
     report.versions = Object.fromEntries(await Promise.all(config.clients.map(async client => [client, await version(client)])));
     snapshotRepo(source);
-    const base = snapshot(source, loadRevision(config.base));
+    const base = snapshot(source, config.baselineSkill);
     if (config.mode === 'compare') {
-      const candidate = snapshot(source, config.candidateFile
-        ? { label: 'candidate-file', text: readFileSync(config.candidateFile, 'utf8') }
-        : loadRevision(config.candidate));
+      const candidate = snapshot(source, config.candidateSkill);
       const before = await suite(config, scratch, source, base, config.cases);
       report.comparisonBaseline = { skill: publicSkill(base), rows: before };
       persist(config.out, report);
@@ -647,13 +680,14 @@ function integer(value, fallback, max) {
 
 function configFrom(argv) {
   const { positionals, values } = parseArgs({ args: argv, allowPositionals: true, options: {
-    live: { type: 'boolean' }, 'prompt-only': { type: 'boolean' }, base: { type: 'string' }, candidate: { type: 'string' },
+    live: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'prompt-only': { type: 'boolean' }, base: { type: 'string' }, candidate: { type: 'string' },
     'candidate-file': { type: 'string' }, out: { type: 'string' },
     client: { type: 'string', multiple: true }, model: { type: 'string', multiple: true }, case: { type: 'string', multiple: true },
     repeat: { type: 'string' }, iterations: { type: 'string' }, 'max-calls': { type: 'string' }, 'optimizer-model': { type: 'string' }, objective: { type: 'string' },
   } });
   const [mode] = positionals;
-  if (!['compare', 'hillclimb'].includes(mode) || positionals.length !== 1 || !values.live || !values.base || !values.out
+  if (!['compare', 'hillclimb'].includes(mode) || positionals.length !== 1 || !(values.live || values['dry-run']) || !values.base
+      || (!values['dry-run'] && !values.out)
       || (mode === 'compare'
         ? Boolean(values.candidate) === Boolean(values['candidate-file']) || values.iterations || values['optimizer-model']
         : values.candidate || values['candidate-file'] || !values['optimizer-model'])) {
@@ -685,12 +719,18 @@ function configFrom(argv) {
   const repeat = integer(values.repeat, 1, 5);
   const iterations = integer(values.iterations, 2, 5);
   const tuningCount = cases.filter(scenario => scenario.split === 'tuning').length;
-  const worst = mode === 'compare' ? 2 * cases.length * selectedClients.length * repeat
-    : ((iterations + 1) * tuningCount + 2 * (cases.length - tuningCount)) * selectedClients.length * repeat + iterations;
-  if (worst > integer(values['max-calls'], 100, 500)) throw new Error('Run exceeds --max-calls; select fewer cases or explicitly raise the limit.');
-  const out = resolve(values.out);
-  const local = relative(realpathSync(root), join(realpathSync(dirname(out)), basename(out)));
-  if ((!isAbsolute(local) && local !== '..' && !local.startsWith('..' + sep)) || existsSync(out)) throw new Error('Use a new report directory outside this checkout.');
+  const evaluationSessions = (mode === 'compare' ? 2 * cases.length
+    : (iterations + 1) * tuningCount + 2 * (cases.length - tuningCount)) * selectedClients.length * repeat;
+  const optimizerSessions = mode === 'hillclimb' ? iterations : 0;
+  const maximumSessions = evaluationSessions + optimizerSessions;
+  const limit = integer(values['max-calls'], 100, 500);
+  const budget = { evaluationSessions, optimizerSessions, maximumSessions, limit, withinLimit: maximumSessions <= limit };
+  if (!values['dry-run'] && !budget.withinLimit) throw new Error('Run exceeds --max-calls; select fewer cases or explicitly raise the limit.');
+  const out = values.out ? resolve(values.out) : undefined;
+  if (out) {
+    const local = relative(realpathSync(root), join(realpathSync(dirname(out)), basename(out)));
+    if ((!isAbsolute(local) && local !== '..' && !local.startsWith('..' + sep)) || existsSync(out)) throw new Error('Use a new report directory outside this checkout.');
+  }
   const inputs = ['scripts/check-pr-plan/index.mjs', 'LICENSE', 'templates/AGENTS.md', 'templates/pull_request_template.md', 'evals/README.md',
     'evals/scenarios.json', 'evals/ui-fixture.mjs', 'scripts/skill-eval.mjs', 'scripts/eval-clients.mjs', 'scripts/eval-metrics.mjs', 'scripts/clients.mjs', 'scripts/sync.mjs'];
   for (const entry of readdirSync(join(root, 'evals/fixture'), { recursive: true, withFileTypes: true })) {
@@ -699,16 +739,38 @@ function configFrom(argv) {
   const hash = createHash('sha256');
   for (const path of inputs.sort()) hash.update(path + '\0').update(readFileSync(join(root, path))).update('\0');
   const digest = hash.digest('hex');
+  const baselineSkill = loadRevision(values.base);
+  const candidateSkill = mode === 'compare' ? (values['candidate-file']
+    ? { label: 'candidate-file', text: readFileSync(resolve(values['candidate-file']), 'utf8') }
+    : loadRevision(values.candidate)) : undefined;
+  const evaluatorRevision = git(root, 'rev-parse', '--verify', 'HEAD^{commit}').trim();
+  const evaluatorDirty = Boolean(git(root, 'status', '--porcelain', '--untracked-files=all', '--ignored=matching', '--', ...inputs, 'evals/fixture').trim());
   return { mode, objective, clients: selectedClients, models, cases, repeat, iterations, out, promptOnly: Boolean(values['prompt-only']),
-    optimizerModel: values['optimizer-model'], fixtureDigest: digest, base: values.base, candidate: values.candidate,
-    candidateFile: values['candidate-file'] ? resolve(values['candidate-file']) : undefined };
+    optimizerModel: values['optimizer-model'], evaluatorRevision, evaluatorDirty, fixtureDigest: digest, budget, base: values.base,
+    baselineSkill, candidateSkill, dryRun: Boolean(values['dry-run']) };
+}
+
+function preview(config) {
+  const { mode, objective, clients, models, cases, repeat, iterations, optimizerModel, budget, evaluatorRevision, evaluatorDirty, fixtureDigest } = config;
+  const plan = { mode, dryRun: true, evaluationMode: config.promptOnly ? 'prompt-only' : 'project', objective,
+    evaluatorRevision, evaluatorDirty, fixtureDigest, baseline: publicSkill(describeSkill(config.baselineSkill)),
+    ...(config.candidateSkill ? { candidate: publicSkill(describeSkill(config.candidateSkill)) } : { iterations, optimizerModel }),
+    clients, models, cases: cases.map(({ id, split }) => ({ id, split })), repeat, budget, reportDirectory: config.out ?? null };
+  console.log(JSON.stringify(plan, null, 2));
+  if (budget.withinLimit) return 0;
+  console.error('Run exceeds --max-calls; select fewer cases or explicitly raise the limit.');
+  return 2;
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const config = configFrom(process.argv.slice(2));
-    mkdirSync(config.out, { mode: 0o700 });
-    process.exitCode = await main(config);
+    if (config.dryRun) {
+      process.exitCode = preview(config);
+    } else {
+      mkdirSync(config.out, { mode: 0o700 });
+      process.exitCode = await main(config);
+    }
   } catch (error) {
     console.error(error.message);
     process.exitCode = 2;

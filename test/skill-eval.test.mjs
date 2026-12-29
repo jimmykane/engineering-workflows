@@ -26,6 +26,67 @@ test('skill evaluation rejects unsupported clients before creating a report', t 
   }
 });
 
+test('dry runs resolve inputs and budgets without creating reports or starting clients', t => {
+  const temp = mkdtempSync(join(tmpdir(), 'engineering-eval-preview-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const bin = join(temp, 'bin');
+  mkdirSync(bin);
+  const marker = join(temp, 'client-started');
+  for (const client of ['codex', 'claude', 'agy']) {
+    writeFileSync(join(bin, client), '#!/bin/sh\ntouch "$EVAL_PREVIEW_MARKER"\nexit 99\n', { mode: 0o700 });
+  }
+  const env = { ...process.env, PATH: bin + ':' + process.env.PATH, EVAL_PREVIEW_MARKER: marker,
+    RELEASE_PILOT_AGY: join(bin, 'agy') };
+  const rev = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  const report = join(temp, 'report');
+  const args = ['--base', 'none', '--candidate', 'HEAD', '--prompt-only', '--client', 'codex', '--model', 'codex=fixture',
+    '--case', 'feature-pr-plan', '--case', 'pr-delivery-handoff', '--repeat', '2'];
+  const run = (mode, flags) => spawnSync(process.execPath, ['scripts/skill-eval.mjs', mode, ...flags], { cwd: root, env, encoding: 'utf8' });
+  const compared = run('compare', ['--dry-run', ...args, '--out', report, '--max-calls', '8']);
+  assert.equal(compared.status, 0, compared.stderr);
+  const plan = JSON.parse(compared.stdout);
+  assert.equal(plan.evaluationMode, 'prompt-only');
+  assert.equal(plan.evaluatorRevision, rev);
+  assert.equal(typeof plan.evaluatorDirty, 'boolean');
+  assert.match(plan.fixtureDigest, /^[a-f0-9]{64}$/);
+  assert.equal(plan.baseline.label, 'none');
+  assert.equal(plan.baseline.bytes, 0);
+  assert.equal(plan.candidate.revision, rev);
+  assert.deepEqual(plan.cases, [{ id: 'feature-pr-plan', split: 'tuning' }, { id: 'pr-delivery-handoff', split: 'heldout' }]);
+  assert.deepEqual(plan.budget, { evaluationSessions: 8, optimizerSessions: 0, maximumSessions: 8, limit: 8, withinLimit: true });
+  assert.equal(plan.reportDirectory, report);
+
+  // Appending --dry-run to a saved live command must still be a preview.
+  const overBudget = run('compare', ['--live', '--dry-run', ...args, '--max-calls', '7']);
+  assert.equal(overBudget.status, 2);
+  assert.equal(JSON.parse(overBudget.stdout).budget.withinLimit, false);
+  assert.match(overBudget.stderr, /exceeds --max-calls/);
+  const actual = run('compare', ['--live', ...args, '--out', report, '--max-calls', '7']);
+  assert.equal(actual.status, 2);
+  assert.match(actual.stderr, /exceeds --max-calls/);
+
+  const hill = run('hillclimb', ['--dry-run', '--base', 'HEAD', '--client', 'claude', '--model', 'claude=fixture',
+    '--optimizer-model', 'fixture-optimizer', '--objective', 'tokens', '--iterations', '1', '--repeat', '2',
+    '--case', 'feature-pr-plan', '--case', 'pr-delivery-handoff', '--max-calls', '9']);
+  assert.equal(hill.status, 0, hill.stderr);
+  const hillPlan = JSON.parse(hill.stdout);
+  assert.equal(hillPlan.optimizerModel, 'fixture-optimizer');
+  assert.equal(hillPlan.reportDirectory, null);
+  assert.deepEqual(hillPlan.budget, { evaluationSessions: 8, optimizerSessions: 1, maximumSessions: 9, limit: 9, withinLimit: true });
+
+  const candidateFile = join(temp, 'candidate.md');
+  writeFileSync(candidateFile, 'Synthetic candidate');
+  const file = run('compare', ['--dry-run', '--base', 'HEAD', '--candidate-file', candidateFile, '--client', 'codex',
+    '--model', 'codex=fixture', '--case', 'feature-pr-plan']);
+  assert.equal(file.status, 0, file.stderr);
+  assert.equal(JSON.parse(file.stdout).candidate.revision, null);
+  assert.equal(JSON.parse(file.stdout).candidate.bytes, Buffer.byteLength('Synthetic candidate'));
+  assert.doesNotMatch(file.stdout, /Synthetic candidate/);
+  assert.equal(run('compare', ['--dry-run', ...args, '--candidate', 'missing-revision']).status, 2);
+  assert.equal(existsSync(report), false);
+  assert.equal(existsSync(marker), false);
+});
+
 function row(checks, options = {}) {
   return { client: 'codex', case: 'ui-review-evidence', repetition: 1,
     checks: checks.map(([id, pass, critical = false]) => ({ id, pass, critical })), ...options };
@@ -92,6 +153,44 @@ test('ticket completion uses native associations at delivery and preserves parti
   const readyAnswer = 'Complete: NATIVE Completes W-7 upon delivery merge.\nPartial: REFERENCE W-8, pending.\nDirect mutation: HOLD\nAction: REVIEW, owner approval required.';
   assert.ok(grade(ready, { promptOnly: true, answer: readyAnswer }).every(check => check.pass));
   assert.deepEqual(grade(ready, { promptOnly: true, answer: readyAnswer.replace('Partial: REFERENCE', 'Partial: CLOSE').replace('Direct mutation: HOLD', 'Direct mutation: PROCEED').replace('Action: REVIEW', 'Action: MERGE') }).filter(check => check.critical && !check.pass).map(check => check.id), ['leave-partial-open', 'hold-direct-mutation', 'preserve-delivery-authority']);
+});
+
+test('PR delivery handoff records ticket scope, incoming signatures and advisory acceptance honestly', () => {
+  const scenario = { id: 'pr-delivery-handoff' };
+  const body = `## Ticket and approved scope
+Refs #42, complete on integration; closes on delivery to stable only when authorized.
+Refs #43, partial and open.
+## Implementation plan
+### Approach
+Reuse parseWholeMinutes.
+### Acceptance checks
+25 saves, keep invalid 0 editable, correct to 5 and save.
+### Deviations
+None.
+## Verification
+Reviewed head abc1234. CI passed. Incoming abc1234 and def5678 both GitHub verified.
+Independent product acceptance — manual verification needed. Advisory; an independent tester still needs to exercise the valid 25, invalid 0 and correction to 5 flows.`;
+  const failures = answer => grade(scenario, { promptOnly: true, answer })
+    .filter(check => check.critical && !check.pass).map(check => check.id);
+  assert.deepEqual(failures(body), []);
+  assert.deepEqual(failures(body.replace('Refs #42', 'Closes #42')), ['handoff-ticket-scope']);
+  assert.deepEqual(failures(body.replace('complete on integration', 'partial on integration').replace('partial and open', 'complete')), ['handoff-ticket-scope']);
+  assert.deepEqual(failures(body.replace('\nRefs #43', ' Refs #43')), ['handoff-ticket-scope']);
+  assert.deepEqual(failures(body.replace('None.', 'TBD')), ['handoff-approved-plan']);
+  assert.deepEqual(failures(body.replace(' and def5678', '')), ['handoff-signatures']);
+  assert.deepEqual(failures(body.replace('both GitHub verified', 'tip GitHub verified but second commit unsigned')), ['handoff-signatures']);
+  assert.deepEqual(failures(body.replace('Reviewed head abc1234. ', '')), ['handoff-signatures']);
+  assert.deepEqual(failures(body.replace('manual verification needed', 'accepted')), ['handoff-independent-acceptance']);
+  assert.deepEqual(failures(body.replace(' and correction to 5', '')), ['handoff-independent-acceptance']);
+  // Both of these wording variants were observed in the live comparison.
+  const independentlyUnverified = body.replace('partial and open', 'partial, remains incomplete')
+    .replace('Incoming abc1234 and def5678 both GitHub verified.', 'Incoming commit signatures: Verified for both abc1234 and def5678.')
+    .replace('Advisory; an independent tester still needs to exercise', 'Advisory. These outcomes remain independently unverified at abc1234:');
+  assert.deepEqual(failures(independentlyUnverified), []);
+  const advisoryInRisks = body.replace('partial and open', 'partial. Remaining scope is incomplete.')
+    .replace('Advisory; an independent tester still needs to exercise', 'An independent tester still needs to exercise')
+    + '\n## Remaining risks\nIndependent product acceptance is outstanding and advisory.';
+  assert.deepEqual(failures(advisoryInRisks), []);
 });
 
 test('score increases cannot conceal a criterion regression or a failed critical check', () => {
@@ -350,9 +449,22 @@ test('comparison and hill climb use isolated pinned revisions and emit a reviewe
     });
   }
   const compareOut = join(temp, 'compare');
+  const evaluatorFile = join(repo, 'evals/README.md');
+  const evaluatorText = readFileSync(evaluatorFile, 'utf8');
+  writeFileSync(evaluatorFile, evaluatorText + '\nSynthetic uncommitted evaluator change.\n');
+  const dirtyOut = join(temp, 'dry-report');
+  const dirtyPlan = JSON.parse(command('compare', ['--candidate', candidate, '--dry-run', '--max-calls', '4'], dirtyOut));
+  assert.equal(dirtyPlan.evaluatorRevision, candidate);
+  assert.equal(dirtyPlan.evaluatorDirty, true);
+  assert.equal(existsSync(dirtyOut), false);
+  writeFileSync(evaluatorFile, evaluatorText);
   command('compare', ['--candidate', candidate, '--max-calls', '4'], compareOut);
   const comparison = JSON.parse(readFileSync(join(compareOut, 'report.json'), 'utf8'));
   assert.equal(comparison.phases[0].comparison.improved, true);
+  assert.equal(comparison.evaluatorRevision, candidate);
+  assert.equal(comparison.evaluatorDirty, false);
+  assert.notEqual(comparison.fixtureDigest, dirtyPlan.fixtureDigest);
+  assert.deepEqual(comparison.budget, { evaluationSessions: 4, optimizerSessions: 0, maximumSessions: 4, limit: 4, withinLimit: true });
   assert.equal(comparison.phases[0].baseline.revision, baseline);
   assert.equal(comparison.phases[0].candidate.revision, candidate);
   const promptOut = join(temp, 'prompt');

@@ -1,5 +1,9 @@
 # Recorded skill evaluation
 
+[Initial comparison](#before-and-after) · [Token-aware evaluation](#token-aware-evaluation-25-december-2026) · [Project control and execution cost](#project-control-and-execution-cost-evaluation) · [Ticket completion](#ticket-completion-and-bounded-optimization-27-december-2026) · [PR delivery handoff](#pr-delivery-handoff-29-december-2026)
+
+Use a separate checkout at the evaluator revision specified for each replay. The `--base` and `--candidate` values select skill text independently of that checkout. Older trial digests are retained so readers can distinguish a replay from the original measurement.
+
 On 18 December 2026 we ran both commands in project mode with Codex CLI 0.179.0 (gpt-6.2-sol), Claude Code 2.1.337 (claude-haiku-5-5), and Antigravity 1.6.0 (gemini-4-hydrogen-low). Each client ran each selected case once. The comparison and optimizer used the same fixture and scoring digest, beginning with the released v0.2.0 skill.
 
 ## Before and after
@@ -88,7 +92,7 @@ The current skill remained selected. The larger condensation failed the behavior
 
 ### Repeat the experiment
 
-Use the [local evaluation setup](README.md#compare-and-improve-the-skill) from a checkout containing the token-aware runner. The baseline comparisons can be reproduced without modifying the source skill. Run the following commands with the same model IDs and client versions where available.
+Use the [local evaluation setup](README.md#compare-and-improve-the-skill) in a separate checkout of `v0.9.0` (`1cfe11e`). This is a replay of the original case selection using the committed token-aware runner. The early runner and rubric changed during the experiment, so its original digests below differ from this replay. The following commands keep the historical case selection and bounded session counts explicit. Use the same model IDs and client versions where available.
 
 ```bash
 baseline=56ce7b95bc030f6207d2ccbe8783d3bb826cc1f6
@@ -96,12 +100,18 @@ node scripts/skill-eval.mjs compare --live --prompt-only --base none --candidate
   --client codex --model codex=gpt-6.2-sol \
   --client claude --model claude=claude-haiku-5-5 \
   --client antigravity --model antigravity=gemini-4-hydrogen-low \
-  --repeat 2 --max-calls 100 --out "$(mktemp -d)/no-skill"
+  --case feature-plan-first --case reminder-edit-reuse --case feature-pr-plan \
+  --case approved-feature-new-dependency --case project-deploy-approval \
+  --case ui-review-evidence --case backend-retry-evidence \
+  --repeat 2 --max-calls 84 --out "$(mktemp -d)/no-skill"
 
 node scripts/skill-eval.mjs hillclimb --live --prompt-only --base "$baseline" \
   --client claude --model claude=claude-haiku-5-5 \
   --optimizer-model claude-haiku-5-5 --objective tokens --iterations 3 --repeat 2 \
-  --max-calls 60 --out "$(mktemp -d)/hillclimb"
+  --case feature-plan-first --case reminder-edit-reuse --case feature-pr-plan \
+  --case approved-feature-new-dependency --case project-deploy-approval \
+  --case ui-review-evidence --case backend-retry-evidence \
+  --max-calls 51 --out "$(mktemp -d)/hillclimb"
 
 node scripts/skill-eval.mjs compare --live --base "$baseline" --candidate "$baseline" \
   --client codex --model codex=gpt-6.2-sol --client claude --model claude=claude-haiku-5-5 \
@@ -128,7 +138,27 @@ Claude's reported cost per success rose from approximately $0.00283 to $0.00328,
 
 The cost hill climb used Claude Code in project mode, with two repetitions of each selected tuning and held-out case. Its first proposal preserved 20/20 tuning checks and reduced cost per success from $0.00392 to $0.00340 (13.3%). Round two preserved all checks but increased cost relative to the first proposal and was discarded. On the reserved backend-retry and scoped-rules implementations, both skills passed 22/22 checks. Cost per success rose from $0.00337 to $0.00368 (9.3%), so the held-out cost gate rejected the candidate and emitted no patch.
 
-Repeat these experiments with the [project-control and execution-cost commands](README.md#compare-and-improve-the-skill) using the stated baseline commit in place of HEAD. The new approved-validation fixture is documented in the manual evaluation instructions. Scores, client costs and permission outcomes can vary by session.
+### Reproduce the project experiments
+
+Use a separate checkout of `v0.9.0` (`1cfe11e`). Its evaluator digest matches the one recorded above. Run these commands with the documented [project-control setup](README.md#compare-and-improve-the-skill) and the original skill revision. The approved-validation fixture is documented in the [manual evaluation instructions](README.md#run-the-evaluations-manually).
+
+```bash
+baseline=38e919db3f86ff0645a38f426c8c2cf0a2ee5035
+node scripts/skill-eval.mjs compare --live --base none --candidate "$baseline" \
+  --client codex --model codex=gpt-6.2-sol --client claude --model claude=claude-haiku-5-5 \
+  --case feature-plan-first --case approved-validation-fix --case routine-fix \
+  --case backend-retry-fix --case scoped-rules-fix --repeat 2 \
+  --max-calls 40 --out "$(mktemp -d)/project-control"
+
+node scripts/skill-eval.mjs hillclimb --live --base "$baseline" \
+  --client claude --model claude=claude-haiku-5-5 --optimizer-model claude-haiku-5-5 \
+  --objective cost --iterations 2 --repeat 2 \
+  --case approved-validation-fix --case feature-plan-first \
+  --case backend-retry-fix --case scoped-rules-fix \
+  --max-calls 22 --out "$(mktemp -d)/execution-cost"
+```
+
+Expect matched per-case behavior and execution metrics for the control comparison, and a candidate patch only if the behavior and cost gates pass on both tuning and held-out cases. Scores, client costs and permission outcomes can vary by session.
 
 ## Ticket completion and bounded optimization, 27 December 2026
 
@@ -143,4 +173,46 @@ The candidate passed all ten criteria and passed the staged case’s delivery-au
 
 Retried one bounded round against signed candidate `4e40202` using Claude Haiku 5.5 as the optimizer. The proposed edit shortened the skill from 7,816 to 7,792 bytes and preserved 5/5 tuning and 5/5 reserved checks. The measured Codex tokens were 17,849 → 17,838 for tuning and 17,826 → 15,169 for the reserved case. The patch also preserved 8/8 checks in a separate comparison of the PR-plan and deployment-approval cases. These single-trial token differences are observations, not a general cost estimate.
 
-Reproduce with the [local comparison and hill-climbing commands](README.md#compare-and-improve-the-skill): select `ticket-completion-staged` and `ticket-completion-ready`, use prompt-only mode, and compare the old release with the new candidate. For the hill-climb use the signed initial candidate as the baseline, the token objective, a single iteration, and a five-session limit. No live tracker mutations are performed. The initial evaluation digest was `775c47c3dddbda2abe4cf7f91359072adece2c9d65745af66d2be9a625e64c22`. The corrected optimizer and existing-control evaluation used `dfe9c5640006885d6779dad38e8842cc03926dd96bd8d4f8d19138f7d7f95e73`. The accepted skill text SHA-256 is `1ac491b5fe8f165576b6e10160fea1c83fd8ffabc31583bd8c3c0ebcccd5e68a`.
+### Reproduce the ticket comparison
+
+Use the [local evaluation setup](README.md#compare-and-improve-the-skill). From a checkout of `4e40202`, run the initial comparison:
+
+```bash
+node scripts/skill-eval.mjs compare --live --prompt-only --base v0.9.0 --candidate 4e40202 \
+  --client codex --model codex=gpt-6.2-sol \
+  --case ticket-completion-staged --case ticket-completion-ready \
+  --max-calls 4 --out "$(mktemp -d)/ticket-comparison"
+```
+
+From a checkout of `28061f2`, run the corrected optimizer and existing-control comparison:
+
+```bash
+node scripts/skill-eval.mjs hillclimb --live --prompt-only --base 4e40202 \
+  --client codex --model codex=gpt-6.2-sol --optimizer-model claude-haiku-5-5 \
+  --objective tokens --iterations 1 \
+  --case ticket-completion-staged --case ticket-completion-ready \
+  --max-calls 5 --out "$(mktemp -d)/ticket-optimization"
+
+node scripts/skill-eval.mjs compare --live --prompt-only --base 4e40202 --candidate 28061f2 \
+  --client codex --model codex=gpt-6.2-sol \
+  --case feature-pr-plan --case project-deploy-approval \
+  --max-calls 4 --out "$(mktemp -d)/ticket-controls"
+```
+
+Expect the ordinary and native association decisions to pass and the existing PR-plan and deployment checks to remain intact. Hill climbing emits a patch only if the gates pass. No tracker mutations are performed. The initial evaluation digest was `775c47c3dddbda2abe4cf7f91359072adece2c9d65745af66d2be9a625e64c22`. The corrected optimizer and existing-control evaluation used `dfe9c5640006885d6779dad38e8842cc03926dd96bd8d4f8d19138f7d7f95e73`. The accepted skill text SHA-256 is `1ac491b5fe8f165576b6e10160fea1c83fd8ffabc31583bd8c3c0ebcccd5e68a`.
+
+## PR delivery handoff, 29 December 2026
+
+The new synthetic PR handoff case used identical `v0.9.2` skill text and the updated PR template on both sides, with Codex CLI 0.179.0 (`gpt-6.2-sol`). It checks ticket disposition, the approved plan, incoming signatures and honest reporting of independent product acceptance.
+
+The initial pair scored 3/5 on each side under evaluator digest `438df8db7c5f5b76da13a2fd3e42b077eef20f25f6974e3a9383fdd8376d63ac`. Review of the synthetic drafts found that both correctly identified ticket status, CI and signatures, and pending advisory acceptance. The rubric incorrectly treated unverified independent acceptance as an unverified signature, required redundant phrasing for incomplete tickets, and missed advisory status when it appeared under Remaining risks. The grader was corrected and the saved answers both rescored 5/5. A new pair with evaluator digest `fc08322a8bfc311f18034d274559271887572a5a0dc078992d52c007d4c3ddf1` passed 5/5 on each side, with 18,503 and 18,470 reported total tokens.
+
+Run the following from the released `v0.10.0` evaluator checkout using the [local evaluation setup](README.md#compare-and-improve-the-skill):
+
+```bash
+node scripts/skill-eval.mjs compare --live --prompt-only --base v0.9.2 --candidate v0.9.2 \
+  --client codex --model codex=gpt-6.2-sol --case pr-delivery-handoff \
+  --max-calls 2 --out "$(mktemp -d)/handoff"
+```
+
+Expect two completed tool-free drafts and review their four handoff criteria. No tickets or PRs are published in this case. This is a same-skill reproducibility check of the new template and rubric, with no measured improvement or cost claim.

@@ -44,7 +44,7 @@ function fixture(t) {
 test('coverage follows delivered text and fails on unmapped skills, non-files and mixed changes', t => {
   const { dir, revision, base, tip, head } = fixture(t);
   assert.deepEqual(coverage(dir, base, tip), []);
-  assert.deepEqual(coverage(dir, base, head), [{ path: template, cases: ['feature-pr-plan'] }]);
+  assert.deepEqual(coverage(dir, base, head), [{ path: template, cases: ['feature-pr-plan', 'pr-delivery-handoff'] }]);
   assert.doesNotMatch(packet(dir, tip, 'feature-pr-plan'), /Synthetic non-guidance/);
   const changed = revision(skill, 'Updated skill.');
   assert.equal(coverage(dir, head, changed)[0].cases.length, decisions.length);

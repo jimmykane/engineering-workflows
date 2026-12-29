@@ -10,6 +10,7 @@ export const decisions = catalog.filter(item => !item.projectOnly);
 const shared = ['skills/feature-delivery/SKILL.md', 'templates/AGENTS.md'];
 const extra = {
   'feature-pr-plan': ['templates/pull_request_template.md'],
+  'pr-delivery-handoff': ['templates/pull_request_template.md'],
   'feature-plan-first': ['templates/task-brief.md'],
 };
 const pathsFor = id => [...shared, ...(extra[id] ?? [])];
