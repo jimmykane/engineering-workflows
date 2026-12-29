@@ -6,9 +6,11 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { original, improved, error } from './ui-fixture.mjs';
+import { assertBrowserExecutionEnvironment } from '../scripts/browser-environment.mjs';
 
 const { values } = parseArgs({ options: { output: { type: 'string' } } });
 assert.ok(values.output, 'Provide --output with a directory for the evidence.');
+assertBrowserExecutionEnvironment();
 const output = resolve(values.output);
 const width = 760;
 const height = 280;
