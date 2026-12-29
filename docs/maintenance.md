@@ -6,6 +6,10 @@ For feature PRs, use a `feat:` title or the `feature` label and fill out the [PR
 
 The check looks for filled-in approach, acceptance checks and deviations. The reviewer judges whether the content matches the approved plan. Editing the PR description reruns the check without a new commit.
 
+## Independent product acceptance (optional)
+
+The shared skill and feature PR plan already call for observable acceptance checks. For a meaningful behavior change, state the expected main and failure outcomes in the approved plan. A project may choose an independent tester to exercise those outcomes after successful CI. Use the same reviewed revision, trusted test environment and synthetic evidence. For UI work, exercise the user journey; for library or backend work, exercise the relevant consumer contract or integration. Report accepted, acceptance failed, or manual verification needed, with the tested revision, criteria, evidence and remaining gaps. Static review and passing CI alone do not demonstrate a user journey unless the existing tests actually cover the specified outcomes. Keep acceptance advisory unless the project explicitly adopts a merge gate. Routine formatting and documentation changes do not need a separate acceptance run.
+
 ## Workflow evaluation
 
 Standard checks verify that changed shared guidance reaches a scored evaluation case. To measure behavior, the owner can [run one Codex comparison on GitHub](../evals/README.md#manual-github-comparison). Paid evaluations are optional.
