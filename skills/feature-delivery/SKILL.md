@@ -31,6 +31,8 @@ Run the relevant tests and type checks. For UI changes, exercise the main flow a
 
 For synthetic browser checks, prefer the existing project runner and a fresh disposable browser profile. When launching Chromium directly, use `--user-data-dir` with a temporary directory, `--use-mock-keychain` and `--password-store=basic` to avoid system credential-store prompts. Keep the user's browser profile and Keychain inaccessible to the test. Report a verification gap if a safe browser session cannot start.
 
+On macOS, check the execution environment before launching Chromium. A restricted coding-agent sandbox can abort the browser during startup. Use a supported native browser facility or the narrowly approved browser-runner command in a browser-capable environment. Keep the browser's own sandbox enabled and leave the agent's general permissions unchanged. If approval is denied or startup still fails, report the gap without repeatedly launching Chromium or requesting Full Access.
+
 Give each material choice a one-line reason in the plan or PR handoff. Link to the rationale if it was already recorded with the approval. For visible UI changes, capture the same scenario before and after with matching test data, viewport, and steps. Use a short recording when motion or a sequence matters. For backend changes, share test results or a reproducible example. Keep the files outside tracked source and link or attach them in the PR with the tested revisions and reproduction steps. Record evidence you could not collect with the other verification gaps.
 
 ### Publish GitHub evidence

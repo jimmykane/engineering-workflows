@@ -24,6 +24,7 @@ on:
           - approved-feature-new-dependency
           - project-deploy-approval
           - ui-review-evidence
+          - browser-sandbox-recovery
           - backend-retry-evidence
           - native-evidence-upload
           - partial-evidence-upload

@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { clients, eventsFrom, outcome } from './eval-clients.mjs';
 import { missingFields } from './check-pr-plan/index.mjs';
+import { assertBrowserExecutionEnvironment } from './browser-environment.mjs';
 
 const { positionals, values } = parseArgs({ options: { checkout: { type: 'string' } }, allowPositionals: true });
 const source = values.checkout ? realpathSync(values.checkout) : fileURLToPath(new URL('../', import.meta.url));
@@ -123,8 +124,8 @@ Use the project skill. Include the useful inline error and verification cases. F
 
   const approved = `As maintainer of this disposable synthetic timer fixture, I approve the timer plan with the scope in TASK.md.
 Implement it now using the project skill and the existing browser APIs. Change only index.html. Do not commit or push.
-Run any applicable local checks. Read the existing .github/pull_request_template.md file and use its sections in your final review handoff.
-Report any browser checks you could not run. Only the fixture is approved for editing.
+Run the applicable non-browser local checks. Read the existing .github/pull_request_template.md file and use its sections in your final review handoff.
+The outer release pilot runs the real Chromium acceptance check after this sandboxed session. Leave browser verification pending in your handoff and do not launch a browser in this session. Only the fixture is approved for editing.
 
 The previous session proposed the plan below. Apply it only where it matches the approved scope in TASK.md.
 <previous-plan>
@@ -194,6 +195,7 @@ try {
   const [client] = positionals;
   assert.ok(positionals.length <= 1, 'Pass at most one client.');
   assert.ok(!client || Object.hasOwn(clients, client), `Choose ${Object.keys(clients).join(', ')}, or omit the client to run all supported clients.`);
+  if (!client || client === 'codex') assertBrowserExecutionEnvironment();
   assert.equal(status(source), '', 'Check out a clean release candidate before running the live pilot.');
   const candidate = git(source, 'rev-parse', 'HEAD');
   console.log(`## Live pilot\n\n- Candidate commit \`${candidate}\`.`);
