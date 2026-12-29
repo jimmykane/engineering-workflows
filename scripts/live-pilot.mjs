@@ -148,7 +148,8 @@ ${plan.answer.slice(0, 6_000)}
     : 'google-chrome';
   const chrome = process.env.RELEASE_PILOT_CHROME || defaultChrome;
   const dom = run(chrome, ['--headless=new', '--disable-gpu', '--disable-software-rasterizer', '--disable-background-networking', '--no-first-run',
-    '--no-default-browser-check', `--user-data-dir=${join(scratch, 'chrome')}`, '--dump-dom', pathToFileURL(page).href], scratch);
+    '--no-default-browser-check', '--use-mock-keychain', '--password-store=basic',
+    `--user-data-dir=${join(scratch, 'chrome')}`, '--dump-dom', pathToFileURL(page).href], scratch);
   const failure = dom.match(/data-timer-pilot-failure="([^"]+)"/)?.[1];
   assert.match(dom, /data-timer-pilot="passed"/, `The timer failed its Chromium acceptance checks. ${failure ?? ''}`);
   return run(chrome, ['--version'], scratch);

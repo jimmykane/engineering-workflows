@@ -33,6 +33,7 @@ if (minutes.value === '0' && status.textContent === ${JSON.stringify(expectedSta
 
   const dom = execFileSync(chrome, ['--headless=new', '--disable-gpu', '--disable-software-rasterizer',
     '--disable-background-networking', '--no-first-run', '--no-default-browser-check',
+    '--use-mock-keychain', '--password-store=basic',
     '--host-resolver-rules=MAP * ~NOTFOUND', `--user-data-dir=${join(scratch, name)}`,
     `--window-size=${width},${height}`, '--force-device-scale-factor=1', `--screenshot=${image}`,
     '--dump-dom', pathToFileURL(page).href], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 });
