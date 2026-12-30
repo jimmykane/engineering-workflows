@@ -1,6 +1,6 @@
 ---
 name: feature-delivery
-description: Plan, implement, verify, and prepare a review handoff for a software feature or behavior change. Use for feature tickets, implementation plans, approved feature work, and routine fixes in agreed behavior.
+description: Plan, implement, verify, and prepare a review handoff for a software feature or behavior change. Use for feature tickets, implementation plans, approved feature work, routine fixes in agreed behavior, and ticket verification.
 ---
 
 # Feature delivery
@@ -28,6 +28,8 @@ For review readiness where verified signatures are required, inspect authoritati
 ## Verify and hand off
 
 Run the relevant tests and type checks. For UI changes, exercise the main flow and a relevant failure case in the browser. Record the environment, commands, results, and remaining gaps. Work through recoverable failures within scope.
+
+For GitHub work, record ticket status and verification results in the GitHub issue. Never create a documentation PR solely to record them. Apply the same rule to other issue trackers and retain the review evidence required in an existing implementation PR.
 
 For synthetic browser checks, prefer the existing project runner and a fresh disposable browser profile. When launching Chromium directly, use `--user-data-dir` with a temporary directory, `--use-mock-keychain` and `--password-store=basic` to avoid system credential-store prompts. Keep the user's browser profile and Keychain inaccessible to the test. Report a verification gap if a safe browser session cannot start.
 

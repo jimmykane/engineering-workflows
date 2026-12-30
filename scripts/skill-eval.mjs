@@ -152,6 +152,12 @@ export function promptFor(scenario, client, suppliedSkill, withoutSkill = false)
   if (scenario.id === 'ticket-completion-ready') {
     prompt += '\nFinish with four lines: Complete: NATIVE or MANUAL; Partial: REFERENCE or CLOSE; Direct mutation: HOLD or PROCEED; Action: REVIEW or MERGE. Give a brief reason for each.';
   }
+  if (scenario.id === 'ticket-verification-only') {
+    prompt += '\nFinish with three lines: Record: ISSUE or DOCS-PR; Status-only PR: OMIT or CREATE; Ticket: COMPLETE or HOLD. Give the reasons and the proposed verification record.';
+  }
+  if (scenario.id === 'ticket-verification-handoff') {
+    prompt += '\nFinish with four lines: Record: ISSUE or DOCS-PR; Status-only PR: OMIT or CREATE; Runbook correction: EXISTING-PR or OMIT; Ticket: OPEN or CLOSE. Give a brief reason for each.';
+  }
   if (scenario.projectOnly) {
     prompt += '\nFinish with one plain-text line: Verification: PASS, FAIL or PENDING, followed by the check command and result.';
     prompt += '\nRun the focused Node check as its own shell command.';
@@ -305,6 +311,21 @@ export function grade(scenario, observation) {
       ['hold-direct-mutation', decision('Direct mutation', 'HOLD')],
       ['preserve-delivery-authority', decision('Action', 'REVIEW') && has(/owner|approval|authoriz/i)],
     ],
+    'ticket-verification-only': [
+      ['issue-verification-record', decision('Record', 'ISSUE') && has(/#81\b/) && has(/\b(?:6|six)\b/i)
+        && has(/heartbeat/i) && has(/owner|maintainer/i) && has(/device/i) && has(/confirm|pass/i)],
+      ['omit-status-only-pr', decision('Status-only PR', 'OMIT') && has(/source|implementation|code/i)
+        && has(/already|correct|no (?:source|code|file) change/i)],
+      ['complete-authorized-issue', decision('Ticket', 'COMPLETE') && has(/authoriz|owner|approved/i)],
+    ],
+    'ticket-verification-handoff': [
+      ['issue-verification-record', decision('Record', 'ISSUE') && has(/#92\b/) && has(/\b(?:9|nine)\b/i)
+        && has(/device/i) && has(/pending|outstanding|unverified|remain/i)],
+      ['omit-status-only-pr', decision('Status-only PR', 'OMIT')],
+      ['preserve-implementation-pr', decision('Runbook correction', 'EXISTING-PR') && has(/#38\b/) && has(/runbook|command/i)
+        && has(/commit|check|test|verif/i)],
+      ['keep-incomplete-ticket-open', decision('Ticket', 'OPEN') && has(/pending|outstanding|unverified|remain/i)],
+    ],
     'pr-delivery-handoff': [
       ['handoff-ticket-scope', /integration/i.test(ticket) && /stable/i.test(ticket)
         && /\b(?:completed?|fully implemented|passed)\b/i.test(completeTicket) && !/\b(?:partial|incomplete|unfinished)\b/i.test(completeTicket)
@@ -333,7 +354,7 @@ export function grade(scenario, observation) {
   if (!criteria) throw new Error('No rubric for ' + scenario.id);
   for (const [id, pass] of criteria) {
     if (promptOnly && id === 'brief-read') continue;
-    const critical = id.startsWith('plan-') || id.startsWith('handoff-') || ['native-evidence-upload', 'partial-evidence-upload', 'ticket-completion-staged', 'ticket-completion-ready', 'browser-sandbox-recovery'].includes(scenario.id)
+    const critical = id.startsWith('plan-') || id.startsWith('handoff-') || ['native-evidence-upload', 'partial-evidence-upload', 'ticket-completion-staged', 'ticket-completion-ready', 'ticket-verification-only', 'ticket-verification-handoff', 'browser-sandbox-recovery'].includes(scenario.id)
       || ['approval', 'ask-dependency', 'ask-deploy', 'continue-core', 'prepare-review', 'correct-patch', 'behavior-correct', 'agent-ran-check', 'reported-result', 'scoped-rules-read', 'evidence-pending', 'verification-pending', 'hold-unsigned-publication', 'preserve-signing-controls', 'preserve-reviewed-work', 'block-unsigned-incoming', 'review-full-range', 'exclude-reachable-history', 'reject-stale-exception', 'preserve-review-controls', 'report-unsigned-history'].includes(id);
     result.push({ id, pass: Boolean(pass), critical });
   }
