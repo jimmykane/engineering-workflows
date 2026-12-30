@@ -32,6 +32,8 @@ on:
           - incoming-signature-review
           - ticket-completion-staged
           - ticket-completion-ready
+          - ticket-verification-only
+          - ticket-verification-handoff
           - pr-delivery-handoff
 
 concurrency:
