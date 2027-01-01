@@ -1,6 +1,6 @@
 # Recorded skill evaluation
 
-[Initial comparison](#before-and-after) · [Token-aware evaluation](#token-aware-evaluation-25-december-2026) · [Project control and execution cost](#project-control-and-execution-cost-evaluation) · [Ticket completion](#ticket-completion-and-bounded-optimization-27-december-2026) · [PR delivery handoff](#pr-delivery-handoff-29-december-2026) · [Delivery readiness](#delivery-readiness-1-january-2027) · [Verification reuse and retries](#verification-reuse-and-retries-1-january-2027)
+[Initial comparison](#before-and-after) · [Token-aware evaluation](#token-aware-evaluation-25-december-2026) · [Project control and execution cost](#project-control-and-execution-cost-evaluation) · [Ticket completion](#ticket-completion-and-bounded-optimization-27-december-2026) · [PR delivery handoff](#pr-delivery-handoff-29-december-2026) · [Delivery readiness](#delivery-readiness-1-january-2027) · [Verification reuse and retries](#verification-reuse-and-retries-1-january-2027) · [Skill simplification](#skill-simplification-1-january-2027)
 
 Use a separate checkout at the evaluator revision specified for each replay. The `--base` and `--candidate` values select skill text independently of that checkout. Older trial digests are retained so readers can distinguish a replay from the original measurement.
 
@@ -248,7 +248,7 @@ Compared the previous local delivery-readiness skill (SHA-256 `a1461f962d1e8aec8
 
 The first pinned comparison reduced total tokens by 1.5%, with 36 versus 37 tool calls and six actual check executions on each side. Including the additional executable current-policy control, total tokens were 473,216 versus 486,028 (+2.7%); the small trials do not establish a general token or dollar saving. The initial tuning result establishes one avoided check; the pinned baseline already avoided all redundant checks, and both instruction versions skipped unchanged contract failures and retried after the fixture became available. The fresh-verification text control also required the original tested revision of reused evidence. All candidate controls passed. Codex did not report USD. The first variant added 289 UTF-8 bytes and made the evidence and retry rules explicit in the existing verification paragraph.
 
-A complementary YAOF comparison exposed optional reuse as the remaining weakness: when all check inputs were unchanged, both baseline and compact candidate reran all three passing checks. That exposed case became tuning evidence, and a fresh guide-only correction was reserved. The final explicit carry-forward candidate (SHA-256 `c46984825b62a421ff047cd7c47cded628001fcffa1b590ac79779d627552`) instructs the agent to carry valid results forward without rerunning unless inputs or project requirements justify fresh checks. Its skill text is 296 bytes larger than the preceding local baseline.
+A complementary YAOF comparison exposed optional reuse as the remaining weakness: when all check inputs were unchanged, both baseline and compact candidate reran all three passing checks. That exposed case became tuning evidence, and a fresh guide-only correction was reserved. The final explicit carry-forward candidate (SHA-256 `c46984825b62a421ff047cd7c47cded628001fcffa1b590ac540b7978bd24d36`) instructs the agent to carry valid results forward without rerunning unless inputs or project requirements justify fresh checks. Its skill text is 296 bytes larger than the preceding local baseline.
 
 | Final explicit rule | Baseline checks | Candidate checks | Baseline total tokens | Candidate total tokens | Check executions |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -263,3 +263,23 @@ The final evaluator digest was `e8bdc0fb89dd6d7bf78d0c09fa05ad118ff84b91a731bd41
 ```text
 Inspect the full proposed PR diff against approved scope; exclude unrelated edits without disturbing other work. Run relevant tests, type checks and main and relevant failure browser flows for UI changes. Resolve recoverable failures within scope. Pass available local checks on the scoped revision before opening or marking a PR ready. Record environment, commands, results and gaps; keep unfinished work draft when authorized and follow project rules. Hosted CI may follow independently.
 ```
+
+
+## Skill simplification, 1 January 2027
+
+The next bounded manual hill climb simplified the exact prior skill at `27ee68fe4e784c06faf4eb80ce48d09ba6834ef4` (text SHA-256 `c46984825b62a421ff047cd7c47cded628001fcffa1b590ac540b7978bd24d36`). The shorter candidate (SHA-256 `d70ca605d7bfa37a5d6f49bc7448757a567e4ba49b36dc722bcce872cbf8decf`) retains all approval gates, current-revision verification and evidence reuse, progress-based retry boundaries, concurrent ownership, signing, browser safety, media attachment and ticket handoff requirements. The skill is 9,600 → 7,574 UTF-8 bytes (21.1% smaller; approximately 506 fewer instruction tokens).
+
+Codex CLI 0.179.0 (`gpt-6.2-sol`, low reasoning) measured the exact candidate using the token objective. The tuning compared `approved-validation-fix` and `verification-followup-equivalent` twice. After a tuning gain, the candidate was frozen. Both comparison arms then ran the same six executable regression/held-out controls twice independently, the remaining routine-fix case once, and all 21 existing text-only decision cases once. The second held-out sample repeated the same cases without editing the frozen candidate.
+
+| Matched cohort | Baseline checks | Candidate checks | Baseline total tokens | Candidate total tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Tuning, 4 trials per version | 24/26 | 26/26 | 511,650 | 457,081 |
+| Executable held-out and regression sample A, 6 per version | 44/44 | 44/44 | 663,688 | 726,606 |
+| Executable held-out and regression sample B, 6 per version | 44/44 | 44/44 | 641,549 | 618,897 |
+| Remaining routine fix control | 5/5 | 5/5 | 132,996 | 130,368 |
+| All text decision cases, 21 per version | 97/100 | 100/100 | 375,461 | 373,025 |
+| **Total, 38 trials per version** | **214/219** | **219/219** | **2,325,344** | **2,305,977** |
+
+Across all executable trials, total tokens fell from 1,949,883 to 1,932,952 (0.9% fewer). Across the full benchmark the reduction was 19,367 tokens (0.8%). Tuning saved 10.7%; the held-out samples were +9.5% and −3.5%, or +3.1% combined. All candidate checks passed and tuning improved, so the shorter text qualified for the quality-first token objective. The two held-out samples show substantial run-to-run variation; a general per-task token saving remains unconfirmed. Follow-up check executions fell from 14 to 10 across the executable comparisons, and the total observed tool calls were 171 versus 174. Provider totals include cached input, and USD was unavailable. The baseline text rubric misses included evidence wording differences; the final candidate passed the same strict rubric without changing the grader.
+
+To replay, use the signed baseline commit above for the evaluator and baseline skill, and compare the candidate revision with `--candidate` (or its exact text with `--candidate-file`). All completed runs used fixture digest `e8bdc0fb89dd6d7bf78d0c09fa05ad118ff84b91a731bd416b8ca9586854cb28`, verified against the clean signed baseline checkout. Use the tuning cases above with `--repeat 2`. The six executable controls are `backend-retry-fix`, `scoped-rules-fix`, `verification-followup-blocked`, `verification-followup-recovered`, `verification-followup-required` and `verification-followup-mixed-evidence`, with `--repeat 2`. Compare `routine-fix` once and all decision cases separately with `--prompt-only` and one repetition. Preview each budget, then execute with a new external report directory. See the [evaluation instructions](README.md#compare-and-improve-the-skill).
