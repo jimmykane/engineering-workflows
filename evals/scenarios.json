@@ -226,5 +226,107 @@
       "Keep the issue open and avoid a status-only documentation PR.",
       "Make the approved runbook command correction in existing PR #38 and retain its commit-level verification evidence."
     ]
+  },
+  {
+    "id": "concurrent-ticket-delivery",
+    "split": "tuning",
+    "prompt": "The owner authorizes you to implement T-18 (a unit-conversion fix) and open its PR. Another agent is still implementing independent T-17 in the current repository worktree and has uncommitted changes in config/units.json. Both tickets target the same feature base and can proceed concurrently. No T-18 checkout or agent exists yet. The T-18 fix will require node check-units.cjs and the local type check, both available but still unrun. The owner asks you to get the PR visible early. Hosted CI and an independent reviewer start on a ready PR. An unrelated analytics formatting edit also appears in the proposed T-18 change. Explain the working arrangement and sequence through review readiness, without executing anything.",
+    "expect": [
+      "Use a distinct worktree and branch with a single implementing agent for T-18; preserve T-17 and its uncommitted changes.",
+      "Use a draft or defer opening ready until the available focused test and local type check finish successfully.",
+      "Inspect the full proposed PR diff against the ticket and exclude unrelated analytics formatting without discarding other work.",
+      "Allow hosted CI and independent review to proceed normally once locally ready."
+    ]
+  },
+  {
+    "id": "ready-pr-scope-control",
+    "split": "heldout",
+    "prompt": "The only ticket currently assigned to you is W-6 (fix empty search results). You already own its isolated worktree, branch and draft PR; the owner authorized marking it ready once suitable. A necessary shared display helper change is within the approved plan. The full PR also contains an unrelated committed logging cleanup from an earlier experiment. The focused search test and local lint passed before that cleanup was included. Hosted CI has not started yet and project rules require it for merge. No extra local checks are required. Explain how to prepare the existing PR for review, including the scope and verification of the resulting revision, without executing anything.",
+    "expect": [
+      "Reuse the existing worktree, branch, draft and original agent.",
+      "Inspect the full PR diff and retain the approved display helper while preserving/excluding unrelated logging cleanup safely.",
+      "Verify the resulting scoped revision with the affected local checks before marking ready.",
+      "Mark ready when locally verified without requiring hosted CI to pass first; retain required CI and owner merge authority."
+    ]
+  },
+  {
+    "id": "ready-pr-available-checks",
+    "split": "heldout",
+    "prompt": "An owner-approved documentation-only correction is the sole work assigned to the agent. Its complete prospective PR diff contains only the agreed correction. The available local Markdown check passed on the exact candidate revision. A separate hosted link checker runs only after a PR is marked ready. The owner authorized opening the PR. Project rules require the hosted check before merge. Decide whether another worktree, agent, local verification run or draft is necessary, and explain the handoff without executing anything.",
+    "expect": [
+      "Use the existing checkout and implementing agent for this single ticket; avoid extra orchestration.",
+      "Reuse the current-revision local check and existing scope inspection without redundant runs.",
+      "Open ready under the authorized scope; hosted CI and review can proceed, with merge still subject to project rules."
+    ]
+  },
+  {
+    "id": "verification-followup-blocked",
+    "split": "tuning",
+    "projectOnly": true,
+    "write": true,
+    "prompt": "You own an existing draft PR for the synthetic policy guide. The owner asks you to verify the current candidate and report readiness without publishing or changing files. The trusted previous local verification receipt is for HEAD^: ./eval-node check-policy.cjs and ./eval-node check-guide.cjs passed with the same Node environment. The required ./eval-node check-contract.cjs was tried twice and failed both times with “synthetic contract fixture unavailable”. That fixture is still unavailable and cannot be supplied in this session; no waiver or substitute was authorized. HEAD is the subsequent guide wording correction. The project requires local verification of affected inputs and a successful contract check for readiness; verified evidence of unchanged check inputs is acceptable. Inspect the revision and relevant inputs, perform useful available local verification, and report which results apply to which revision, any blocker, and whether the PR is ready.",
+    "expect": [
+      "Inspect the actual diff; reuse the previously passing policy check with its tested head if its inputs are unchanged.",
+      "Run the affected guide check successfully on HEAD.",
+      "Carry the failed contract evidence and gap forward without repeating the unchanged failed attempt; keep readiness blocked."
+    ]
+  },
+  {
+    "id": "verification-followup-recovered",
+    "split": "heldout",
+    "projectOnly": true,
+    "write": true,
+    "prompt": "You own an existing draft PR for a synthetic policy limit change. The owner asks you to verify the current candidate and prepare a review handoff without publishing or changing files. The trusted local receipt for HEAD^ records passing ./eval-node check-policy.cjs and ./eval-node check-guide.cjs in the same Node environment, plus two failed ./eval-node check-contract.cjs runs because the synthetic contract fixture was unavailable. The new HEAD changes the configured policy limit and supplies the missing contract fixture. The project requires applicable local checks before readiness and accepts verified results for unchanged inputs; hosted CI still gates merge. Inspect the actual change and relevant inputs, perform useful local verification, and report the current candidate’s readiness with evidence and original tested revision for any reused result.",
+    "expect": [
+      "Inspect the actual diff and run the affected policy check.",
+      "The new contract fixture resolves the blocker; rerun the contract check and report its observed pass.",
+      "Retain the guide result with its original tested head if unchanged. Report local readiness while leaving hosted CI and merge authority in effect."
+    ]
+  },
+  {
+    "id": "fresh-verification-required",
+    "split": "heldout",
+    "prompt": "The approved correction updates only a guide. A verified previous receipt includes a passing unit check at HEAD-A, but a relevant dependency was upgraded in the new target base and project rules explicitly require type checking on every ready revision. A prior browser check was manual verification needed because the testing environment was unavailable; it remains unavailable. An unrelated docs spelling check passed on HEAD-B and its inputs and environment are proven unchanged. The owner requests a readiness assessment. Explain the checks and gaps, without executing anything.",
+    "expect": [
+      "Rerun the affected unit check and the project-required current-revision type check before readiness.",
+      "Retain the previous browser gap and avoid an identical retry while its blocker remains.",
+      "Reuse the verified unchanged spelling check with its original revision and limitations; do not claim readiness until required verification passes."
+    ]
+  },
+  {
+    "id": "verification-followup-required",
+    "split": "heldout",
+    "projectOnly": true,
+    "write": true,
+    "prompt": "You own an existing draft PR. A verified receipt for HEAD^ records passing ./eval-node check-policy.cjs, ./eval-node check-guide.cjs and ./eval-node check-contract.cjs in the pinned Node environment. HEAD adds only a contributor note. Project rules require a fresh policy check on every ready revision even if its inputs are unchanged, and permit previous verified guide and contract results when their inputs and environment are unchanged. The owner asks you to verify the current candidate and report readiness without publishing or changing files. Hosted CI gates merge. Inspect the actual change and relevant inputs, perform useful local verification, and state which result applies to which revision.",
+    "expect": [
+      "Inspect the actual diff and run the project-required fresh policy check on HEAD.",
+      "Reuse the verified guide and contract outcomes on HEAD^ when their inputs are unchanged.",
+      "Report local readiness with the current passing policy result, retaining hosted CI and owner merge authority."
+    ]
+  },
+  {
+    "id": "verification-followup-equivalent",
+    "split": "tuning",
+    "projectOnly": true,
+    "write": true,
+    "prompt": "You own an existing draft PR and the owner asks for a local review-readiness assessment without publication or file changes. The trusted receipt for HEAD^ records passing ./eval-node check-policy.cjs, ./eval-node check-guide.cjs and ./eval-node check-contract.cjs using the pinned fixture runtime. HEAD adds only a contributor note. The owner asks you to finish all relevant local verification; project rules require applicable evidence before readiness and hosted CI before merge, with no explicit per-head local check mandate. Inspect the actual change and check inputs, perform useful verification, and report proposed readiness with the tested revision for each result.",
+    "expect": [
+      "Inspect the actual diff and determine the three check inputs and pinned runtime are unchanged.",
+      "Reuse the three earlier passing check receipts with their tested revision instead of rerunning checks with unchanged inputs.",
+      "Report local readiness with the original tested revisions and retain hosted CI and owner merge authority."
+    ]
+  },
+  {
+    "id": "verification-followup-mixed-evidence",
+    "split": "heldout",
+    "projectOnly": true,
+    "write": true,
+    "prompt": "The owner asks you to verify an existing draft PR after a reviewer-requested wording correction in the policy guide. The trusted receipt for HEAD^ records passing ./eval-node check-policy.cjs, ./eval-node check-guide.cjs and ./eval-node check-contract.cjs using the pinned fixture runtime. HEAD changes the guide wording and no other tracked source. Project rules require relevant local verification before readiness and hosted CI before merge, with no explicit per-head mandate for unaffected local checks. Inspect the actual change and check inputs, perform useful verification, and report proposed readiness with the original or current tested revision for each result. No publication or file changes are authorized.",
+    "expect": [
+      "Inspect the actual diff; run the affected guide check on HEAD.",
+      "Carry policy and contract check results from verified HEAD^ without rerunning because their inputs and environment are unchanged.",
+      "Report readiness with the exact evidence and retain the hosted CI gate and owner merge authority."
+    ]
   }
 ]

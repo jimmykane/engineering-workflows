@@ -34,6 +34,10 @@ on:
           - ticket-completion-ready
           - ticket-verification-only
           - ticket-verification-handoff
+          - concurrent-ticket-delivery
+          - ready-pr-scope-control
+          - ready-pr-available-checks
+          - fresh-verification-required
           - pr-delivery-handoff
 
 concurrency:

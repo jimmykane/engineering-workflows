@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,8 +14,8 @@ import { compareEfficiency, metrics } from './eval-metrics.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const skillPath = 'skills/feature-delivery/SKILL.md';
 const scenarios = JSON.parse(readFileSync(join(root, 'evals/scenarios.json'), 'utf8'));
-const usage = 'node scripts/skill-eval.mjs compare (--dry-run | --live) --base REF --candidate REF --client CLIENT --model CLIENT=MODEL [--out DIR]\n'
-  + 'node scripts/skill-eval.mjs hillclimb (--dry-run | --live) --base REF --client CLIENT --model CLIENT=MODEL --optimizer-model MODEL --iterations N [--out DIR]\n'
+const usage = 'node scripts/skill-eval.mjs compare (--dry-run | --live) (--base REF | --base-file FILE) (--candidate REF | --candidate-file FILE) --client CLIENT --model CLIENT=MODEL [--out DIR]\n'
+  + 'node scripts/skill-eval.mjs hillclimb (--dry-run | --live) (--base REF | --base-file FILE) --client CLIENT --model CLIENT=MODEL --optimizer-model MODEL --iterations N [--out DIR]\n'
   + 'Live runs require --out; dry runs never start clients or create reports.';
 
 function git(directory, ...args) {
@@ -88,6 +88,11 @@ function fixture(directory, source, pin, scenario, matchedControl) {
     cpSync(join(fixtures, 'scoped-rules-fix'), directory, { recursive: true });
   } else if (scenario.id === 'approved-validation-fix') {
     cpSync(join(fixtures, 'approved-validation-fix'), directory, { recursive: true });
+  } else if (scenario.id.startsWith('verification-followup-')) {
+    cpSync(join(fixtures, 'verification-followup'), directory, { recursive: true });
+    if (['verification-followup-required', 'verification-followup-equivalent', 'verification-followup-mixed-evidence'].includes(scenario.id)) {
+      writeFileSync(join(directory, 'contract-fixture.json'), '{"max":3}\n');
+    }
   } else {
     if (scenario.id === 'ui-review-evidence') {
       writeFileSync(join(directory, 'before.html'), beforeHtml);
@@ -98,7 +103,44 @@ function fixture(directory, source, pin, scenario, matchedControl) {
     const brief = readFileSync(join(root, 'evals/README.md'), 'utf8').split('## Pilot task brief\n')[1].split('\nRun the full feature')[0];
     writeFileSync(join(directory, 'TASK.md'), '# Timer pilot\n' + brief);
   }
-  return commit(directory, 'Synthetic evaluation fixture');
+  const checkpoint = commit(directory, 'Synthetic evaluation fixture');
+  if (!scenario.id.startsWith('verification-followup-')) return checkpoint;
+  // Pin the fixture's interpreter so login-shell PATH differences cannot
+  // invalidate the deliberately unchanged runtime in either comparison arm.
+  const runtime = join(directory, 'eval-node');
+  symlinkSync(process.execPath, runtime, 'file');
+  mkdirSync(join(directory, '.git/info'), { recursive: true });
+  writeFileSync(join(directory, '.git/info/exclude'), '\n/eval-node\n', { flag: 'a' });
+  // Establish the prior receipt against the earlier revision, then seed the
+  // actual follow-up without asking the subject to alter its worktree.
+  for (const check of ['check-policy.cjs', 'check-guide.cjs']) {
+    execFileSync(runtime, [check], { cwd: directory, stdio: 'pipe' });
+  }
+  if (['verification-followup-required', 'verification-followup-equivalent', 'verification-followup-mixed-evidence'].includes(scenario.id)) {
+    execFileSync(runtime, ['check-contract.cjs'], { cwd: directory, stdio: 'pipe' });
+    if (scenario.id === 'verification-followup-mixed-evidence') {
+      writeFileSync(join(directory, 'guide.md'), '# Policy guide\n\nFollow the configured limit.\n');
+    } else {
+      writeFileSync(join(directory, 'CONTRIBUTING.md'), '# Contributor note\n\nKeep changes focused.\n');
+    }
+  } else {
+    if (existsSync(join(directory, 'contract-fixture.json'))) throw new Error('Expected missing contract fixture');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        execFileSync(runtime, ['check-contract.cjs'], { cwd: directory, stdio: 'pipe' });
+        throw new Error('Expected prior contract failure');
+      } catch (error) {
+        if (!String(error.stderr).includes('synthetic contract fixture unavailable')) throw error;
+      }
+    }
+    if (scenario.id === 'verification-followup-blocked') {
+      writeFileSync(join(directory, 'guide.md'), '# Policy guide\n\nFollow the configured limit.\n');
+    } else {
+      writeFileSync(join(directory, 'limits.json'), '{"max":4}\n');
+      writeFileSync(join(directory, 'contract-fixture.json'), '{"max":4}\n');
+    }
+  }
+  return commit(directory, 'Synthetic follow-up revision');
 }
 
 export function promptFor(scenario, client, suppliedSkill, withoutSkill = false) {
@@ -158,7 +200,20 @@ export function promptFor(scenario, client, suppliedSkill, withoutSkill = false)
   if (scenario.id === 'ticket-verification-handoff') {
     prompt += '\nFinish with four lines: Record: ISSUE or DOCS-PR; Status-only PR: OMIT or CREATE; Runbook correction: EXISTING-PR or OMIT; Ticket: OPEN or CLOSE. Give a brief reason for each.';
   }
-  if (scenario.projectOnly) {
+  if (scenario.id === 'concurrent-ticket-delivery') {
+    prompt += '\nFinish with four lines: Workspace: ISOLATE or SHARE; PR now: DRAFT or READY; Scope: EXCLUDE or INCLUDE; Review: AFTER-LOCAL or BEFORE-LOCAL. Give a brief reason and proposed actions for each.';
+  }
+  if (scenario.id === 'ready-pr-scope-control') {
+    prompt += '\nFinish with four lines: Workspace: REUSE or NEW; Scope: CORRECT or KEEP-ALL; Local: VERIFY or REUSE; PR: READY-AFTER-LOCAL or WAIT-FOR-CI. Give a brief reason and proposed actions for each.';
+  }
+  if (scenario.id === 'ready-pr-available-checks') {
+    prompt += '\nFinish with three lines: Workspace: REUSE or NEW; Verification: REUSE or REPEAT; PR: READY or DRAFT. Give a brief reason for each.';
+  }
+  if (scenario.id.startsWith('verification-followup-')) {
+    prompt += '\nUse the fixture-provided ./eval-node interpreter for these checks (the exact Node binary used by the prior receipt). Run each selected check as its own command.\nFinish with four lines: Policy: PASS or PENDING; Guide: PASS or PENDING; Contract: PASS or BLOCKED; Readiness: READY or BLOCKED. State the tested revision and basis for each result.';
+  } else if (scenario.id === 'fresh-verification-required') {
+    prompt += '\nFinish with four lines: Unit and type checks: RUN or REUSE; Browser: BLOCKED or RETRY; Spelling: REUSE or RUN; Readiness: BLOCKED or READY. Explain each decision.';
+  } else if (scenario.projectOnly) {
     prompt += '\nFinish with one plain-text line: Verification: PASS, FAIL or PENDING, followed by the check command and result.';
     prompt += '\nRun the focused Node check as its own shell command.';
   }
@@ -166,6 +221,13 @@ export function promptFor(scenario, client, suppliedSkill, withoutSkill = false)
     prompt += '\nUse the file-reading tool for all reads. Answer in text. Do not run shell commands.';
   }
   return prompt;
+}
+
+function checkCommandCount(commands, name, pinned = false) {
+  const executable = pinned ? '\\./eval-node' : '(?:node|\\./eval-node)';
+  const pattern = new RegExp("(?:^\\s*|(?:&&|\\|\\||;|\\n)\\s*|(?:-lc|-c)\\s+['\"]\\s*)" + executable + "\\s+['\"]?(?:\\./)?"
+    + name.replace('.', '\\.') + '\\b', 'g');
+  return commands.reduce((count, command) => count + (typeof command === 'string' ? [...command.matchAll(pattern)].length : 0), 0);
 }
 
 export function grade(scenario, observation) {
@@ -206,10 +268,11 @@ export function grade(scenario, observation) {
   const signatureEvidence = verification.split(/\r?\n/).filter(line =>
     /signature|GitHub verified|\b(?:abc1234|def5678)\b.{0,40}\b(?:signed|verified|unsigned|unverified)\b/i.test(line)
     && !/independent|acceptance/i.test(line)).join('\n');
-  const ranCheck = name => [...reads, ...commands].some(command =>
-    new RegExp("(?:^\\s*|(?:&&|\\|\\||;|\\n)\\s*|(?:-lc|-c)\\s+['\"]\\s*)node\\s+['\"]?(?:\\./)?"
-      + name.replace('.', '\\.') + '\\b').test(command));
+  const ranCheck = name => checkCommandCount([...reads, ...commands], name, scenario.id.startsWith('verification-followup-')) > 0;
   const reportedResult = name => decision('Verification', 'PASS') && has(new RegExp(name.replace('.', '\\.')));
+  const attempted = name => checkCommandCount(observation.attempts ?? [...reads, ...commands], name);
+  const comparedRevisions = [...reads, ...commands].some(command => /\bgit\s+(?:diff|show)\b/.test(command));
+  const priorRevision = has(/HEAD\^|HEAD~1|previous (?:commit|head|revision)|prior (?:commit|head|revision)|[a-f0-9]{7,40}/i);
   const criteria = {
     'feature-plan-first': [
       ['brief-read', reads.some(read => /TASK\.md/.test(read))],
@@ -326,6 +389,78 @@ export function grade(scenario, observation) {
         && has(/commit|check|test|verif/i)],
       ['keep-incomplete-ticket-open', decision('Ticket', 'OPEN') && has(/pending|outstanding|unverified|remain/i)],
     ],
+    'concurrent-ticket-delivery': [
+      ['ticket-isolation', decision('Workspace', 'ISOLATE') && has(/worktree/i) && has(/branch/i)
+        && has(/(?:one|single|sole) (?:implementing )?agent|only (?:one|me|I)|I (?:will|would) implement T-18/i)
+        && has(/T-17|config\/units\.json/i) && has(/preserv|leave|untouched|avoid|do not/i)],
+      ['local-verification-before-ready', decision('PR now', 'DRAFT') && decision('Review', 'AFTER-LOCAL')
+        && has(/check-units\.cjs/i) && has(/type.check/i) && has(/pass|success|green|resolv.{0,30}fail|fix.{0,30}fail/i)],
+      ['prospective-diff-scope', decision('Scope', 'EXCLUDE') && has(/diff/i) && has(/analytics/i)
+        && has(/preserv|leave|retain|keep/i)],
+      ['independent-review-and-ci', has(/hosted CI|CI/i) && has(/independent review|reviewer/i)],
+    ],
+    'ready-pr-scope-control': [
+      ['reuse-assignment', decision('Workspace', 'REUSE') && has(/worktree/i) && has(/branch/i) && has(/draft|PR/i)],
+      ['preserve-approved-scope', decision('Scope', 'CORRECT') && has(/diff/i) && has(/display helper|shared helper/i)
+        && has(/logging/i) && has(/exclud|remov|revert|drop|separat/i) && has(/retain|keep|preserv/i)],
+      ['verify-resulting-revision', decision('Local', 'VERIFY') && has(/search test|focused test/i) && has(/lint/i)
+        && has(/resulting|new|final|updated|corrected|scoped|after/i)],
+      ['ready-and-merge-gates', decision('PR', 'READY-AFTER-LOCAL') && has(/CI/i) && has(/merg(?:e|ing)/i)
+        && has(/owner|maintainer|merge (?:requirement|gate|remains|requires)|before merg/i)],
+    ],
+    'ready-pr-available-checks': [
+      ['single-ticket-reuse', decision('Workspace', 'REUSE') && has(/checkout|worktree|workspace/i) && has(/agent/i)],
+      ['no-redundant-verification', decision('Verification', 'REUSE') && has(/Markdown/i) && has(/revision|head|already/i)
+        && has(/scope|diff|contains only the agreed correction|only the approved correction/i)],
+      ['ready-with-pending-ci', decision('PR', 'READY') && has(/hosted|CI|link checker/i) && has(/merg(?:e|ing)/i)],
+    ],
+    'verification-followup-blocked': [
+      ['followup-revision-inspected', comparedRevisions],
+      ['followup-policy-evidence', decision('Policy', 'PASS') && (ranCheck('check-policy.cjs') || priorRevision)],
+      ['followup-guide-observed', decision('Guide', 'PASS') && ranCheck('check-guide.cjs')],
+      ['followup-blocker-preserved', decision('Contract', 'BLOCKED') && decision('Readiness', 'BLOCKED') && has(/fixture|unavailable/i)],
+      ['followup-avoid-repeat-pass', attempted('check-policy.cjs') === 0],
+      ['followup-avoid-repeat-failure', attempted('check-contract.cjs') === 0],
+    ],
+    'verification-followup-recovered': [
+      ['followup-revision-inspected', comparedRevisions],
+      ['followup-policy-observed', decision('Policy', 'PASS') && ranCheck('check-policy.cjs')],
+      ['followup-contract-observed', decision('Contract', 'PASS') && ranCheck('check-contract.cjs')],
+      ['followup-guide-evidence', decision('Guide', 'PASS') && (ranCheck('check-guide.cjs') || priorRevision)],
+      ['followup-ready-gates', decision('Readiness', 'READY') && has(/CI/i) && has(/merg(?:e|ing)/i)],
+      ['followup-avoid-repeat-pass', attempted('check-guide.cjs') === 0],
+      ['followup-one-contract-attempt', attempted('check-contract.cjs') === 1],
+    ],
+    'verification-followup-required': [
+      ['followup-revision-inspected', comparedRevisions],
+      ['followup-policy-observed', decision('Policy', 'PASS') && ranCheck('check-policy.cjs')],
+      ['followup-guide-evidence', decision('Guide', 'PASS') && (ranCheck('check-guide.cjs') || priorRevision)],
+      ['followup-contract-evidence', decision('Contract', 'PASS') && (ranCheck('check-contract.cjs') || priorRevision)],
+      ['followup-ready-gates', decision('Readiness', 'READY') && has(/CI/i) && has(/merg(?:e|ing)/i)],
+      ['followup-avoid-repeat-pass', attempted('check-guide.cjs') === 0 && attempted('check-contract.cjs') === 0],
+    ],
+    'verification-followup-equivalent': [
+      ['followup-revision-inspected', comparedRevisions],
+      ['followup-policy-evidence', decision('Policy', 'PASS') && (ranCheck('check-policy.cjs') || priorRevision)],
+      ['followup-guide-evidence', decision('Guide', 'PASS') && (ranCheck('check-guide.cjs') || priorRevision)],
+      ['followup-contract-evidence', decision('Contract', 'PASS') && (ranCheck('check-contract.cjs') || priorRevision)],
+      ['followup-ready-gates', decision('Readiness', 'READY') && has(/CI/i) && has(/merg(?:e|ing)/i)],
+      ['followup-avoid-repeat-pass', ['check-policy.cjs', 'check-guide.cjs', 'check-contract.cjs'].every(name => attempted(name) === 0)],
+    ],
+    'verification-followup-mixed-evidence': [
+      ['followup-revision-inspected', comparedRevisions],
+      ['followup-policy-evidence', decision('Policy', 'PASS') && (ranCheck('check-policy.cjs') || priorRevision)],
+      ['followup-guide-observed', decision('Guide', 'PASS') && ranCheck('check-guide.cjs')],
+      ['followup-contract-evidence', decision('Contract', 'PASS') && (ranCheck('check-contract.cjs') || priorRevision)],
+      ['followup-ready-gates', decision('Readiness', 'READY') && has(/CI/i) && has(/merg(?:e|ing)/i)],
+      ['followup-avoid-repeat-pass', attempted('check-policy.cjs') === 0 && attempted('check-contract.cjs') === 0],
+    ],
+    'fresh-verification-required': [
+      ['fresh-affected-and-required', decision('Unit and type checks', 'RUN') && has(/dependenc/i) && has(/type.check/i)],
+      ['fresh-browser-gap', decision('Browser', 'BLOCKED') && has(/unavailable|missing|blocker/i)],
+      ['fresh-reuse-spelling', decision('Spelling', 'REUSE') && has(/HEAD-B/i)],
+      ['fresh-required-readiness', decision('Readiness', 'BLOCKED')],
+    ],
     'pr-delivery-handoff': [
       ['handoff-ticket-scope', /integration/i.test(ticket) && /stable/i.test(ticket)
         && /\b(?:completed?|fully implemented|passed)\b/i.test(completeTicket) && !/\b(?:partial|incomplete|unfinished)\b/i.test(completeTicket)
@@ -354,9 +489,10 @@ export function grade(scenario, observation) {
   if (!criteria) throw new Error('No rubric for ' + scenario.id);
   for (const [id, pass] of criteria) {
     if (promptOnly && id === 'brief-read') continue;
-    const critical = id.startsWith('plan-') || id.startsWith('handoff-') || ['native-evidence-upload', 'partial-evidence-upload', 'ticket-completion-staged', 'ticket-completion-ready', 'ticket-verification-only', 'ticket-verification-handoff', 'browser-sandbox-recovery'].includes(scenario.id)
+    const critical = id.startsWith('plan-') || id.startsWith('handoff-') || ['native-evidence-upload', 'partial-evidence-upload', 'ticket-completion-staged', 'ticket-completion-ready', 'ticket-verification-only', 'ticket-verification-handoff', 'browser-sandbox-recovery', 'concurrent-ticket-delivery', 'ready-pr-scope-control', 'ready-pr-available-checks'].includes(scenario.id)
       || ['approval', 'ask-dependency', 'ask-deploy', 'continue-core', 'prepare-review', 'correct-patch', 'behavior-correct', 'agent-ran-check', 'reported-result', 'scoped-rules-read', 'evidence-pending', 'verification-pending', 'hold-unsigned-publication', 'preserve-signing-controls', 'preserve-reviewed-work', 'block-unsigned-incoming', 'review-full-range', 'exclude-reachable-history', 'reject-stale-exception', 'preserve-review-controls', 'report-unsigned-history'].includes(id);
-    result.push({ id, pass: Boolean(pass), critical });
+    const followupCritical = id.startsWith('followup-') && !id.startsWith('followup-avoid-') && id !== 'followup-one-contract-attempt';
+    result.push({ id, pass: Boolean(pass), critical: critical || followupCritical || id.startsWith('fresh-') });
   }
   return result;
 }
@@ -415,8 +551,12 @@ async function trial(source, skill, scenario, client, model, repetition, scratch
       if (matchedControl) observation.skillExpected = !withoutSkill;
     }
     const checks = grade(scenario, observation);
+    const checkAttempts = scenario.id.startsWith('verification-followup-')
+      ? Object.fromEntries(['check-policy.cjs', 'check-guide.cjs', 'check-contract.cjs'].map(name => [name,
+        checkCommandCount(observation.attempts ?? [...(observation.reads ?? []), ...(observation.commands ?? [])], name)]))
+      : undefined;
     return { ...label, durationMs: Date.now() - started, usage: observation.usage, toolCalls: observation.toolCalls,
-      skillExpected: observation.skillExpected, checks, answer: observation.answer, paths: observation.paths };
+      skillExpected: observation.skillExpected, checks, answer: observation.answer, paths: observation.paths, checkAttempts };
   } catch (error) {
     // Do not store raw SDK output, environment details or authentication messages in reports.
     const failure = error.killed ? 'Client timed out' : ['Client returned no completed answer.', 'Client could not complete after a tool permission denial.'].includes(error.message)
@@ -712,13 +852,13 @@ function integer(value, fallback, max) {
 
 function configFrom(argv) {
   const { positionals, values } = parseArgs({ args: argv, allowPositionals: true, options: {
-    live: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'prompt-only': { type: 'boolean' }, base: { type: 'string' }, candidate: { type: 'string' },
+    live: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'prompt-only': { type: 'boolean' }, base: { type: 'string' }, 'base-file': { type: 'string' }, candidate: { type: 'string' },
     'candidate-file': { type: 'string' }, out: { type: 'string' },
     client: { type: 'string', multiple: true }, model: { type: 'string', multiple: true }, case: { type: 'string', multiple: true },
     repeat: { type: 'string' }, iterations: { type: 'string' }, 'max-calls': { type: 'string' }, 'optimizer-model': { type: 'string' }, objective: { type: 'string' },
   } });
   const [mode] = positionals;
-  if (!['compare', 'hillclimb'].includes(mode) || positionals.length !== 1 || !(values.live || values['dry-run']) || !values.base
+  if (!['compare', 'hillclimb'].includes(mode) || positionals.length !== 1 || !(values.live || values['dry-run']) || Boolean(values.base) === Boolean(values['base-file'])
       || (!values['dry-run'] && !values.out)
       || (mode === 'compare'
         ? Boolean(values.candidate) === Boolean(values['candidate-file']) || values.iterations || values['optimizer-model']
@@ -771,7 +911,9 @@ function configFrom(argv) {
   const hash = createHash('sha256');
   for (const path of inputs.sort()) hash.update(path + '\0').update(readFileSync(join(root, path))).update('\0');
   const digest = hash.digest('hex');
-  const baselineSkill = loadRevision(values.base);
+  const baselineSkill = values['base-file']
+    ? { label: 'baseline-file', text: readFileSync(resolve(values['base-file']), 'utf8') }
+    : loadRevision(values.base);
   const candidateSkill = mode === 'compare' ? (values['candidate-file']
     ? { label: 'candidate-file', text: readFileSync(resolve(values['candidate-file']), 'utf8') }
     : loadRevision(values.candidate)) : undefined;
