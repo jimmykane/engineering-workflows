@@ -57,6 +57,7 @@ export function outcome(client, events) {
       usedTools: tools.length > 0,
       toolCalls: new Set(tools.map((event, index) => event.item.id ?? index)).size,
       usage,
+      attempts: items.filter(item => item.type === 'command_execution').map(item => item.command),
       reads: items.filter(item => item.type === 'command_execution' && item.exit_code === 0)
         .map(item => item.command),
     };
@@ -74,6 +75,7 @@ export function outcome(client, events) {
       usage,
       reads: tools.filter(tool => tool.name === 'Read' && completed.has(tool.id)).map(tool => tool.input.file_path),
       skills: tools.filter(tool => tool.name === 'Skill' && completed.has(tool.id)).map(tool => tool.input.skill),
+      attempts: tools.filter(tool => tool.name === 'Bash').map(tool => tool.input.command),
       commands: tools.filter(tool => tool.name === 'Bash' && completed.has(tool.id)).map(tool => tool.input.command),
     };
   }
@@ -88,6 +90,9 @@ export function outcome(client, events) {
     usage,
     reads: completed.filter(event => event.step_update.tool_name === 'read_file')
       .map(event => JSON.stringify(event.step_update.tool_info?.parameters ?? {})),
+    attempts: [...new Map(toolSteps.filter(event => event.step_update.tool_name === 'run_command'
+      && typeof event.step_update.tool_info?.parameters?.CommandLine === 'string')
+      .map(event => [event.step_update.step_index, event.step_update.tool_info.parameters.CommandLine])).values()],
     commands: completed.filter(event => event.step_update.tool_name === 'run_command')
       .map(event => event.step_update.tool_info?.parameters?.CommandLine ?? ''),
   };
@@ -126,7 +131,7 @@ export async function evaluateClient(client, model, directory, prompt, write, pr
       '--tools', ['Read', 'Grep', 'Glob', ...(!withoutSkill ? ['Skill'] : []), ...(write ? ['Edit', 'Write', 'Bash'] : [])].join(','),
       '--disallowedTools', 'WebSearch,WebFetch,Agent,NotebookEdit',
       '--output-format', 'stream-json', '--verbose'];
-    if (write) args.push('--allowedTools', 'Bash(node check-message.cjs)', 'Bash(node check-report-job.cjs)', 'Bash(node worker/check-status.cjs)', 'Bash(node check-edit.cjs)');
+    if (write) args.push('--allowedTools', 'Bash(node check-message.cjs)', 'Bash(node check-report-job.cjs)', 'Bash(node worker/check-status.cjs)', 'Bash(node check-edit.cjs)', 'Bash(./eval-node check-policy.cjs)', 'Bash(./eval-node check-guide.cjs)', 'Bash(./eval-node check-contract.cjs)');
     if (withoutSkill) args.push('--disable-slash-commands');
   } else {
     args = ['--mode', write ? 'accept-edits' : 'plan', '--sandbox', '--model', model,

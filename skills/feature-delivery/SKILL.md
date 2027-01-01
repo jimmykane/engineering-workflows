@@ -13,7 +13,7 @@ Before choosing an implementation, look for a project helper, component, or plat
 
 For new features and changes with material design or rollout decisions, present a short plan and wait for maintainer approval. Explain the main behavior and failure cases, scope and constraints, decisions that need approval, and how you will verify acceptance. Flag optional features or abstractions that add work and explain why they can wait. If a plan is already approved, work within it. Get approval before changing requested or agreed behavior.
 
-For routine fixes within agreed behavior, proceed directly and run the focused checks the project requires. Report the change, check results, and any verification gap in a sentence or two.
+For routine fixes, proceed within agreed behavior, run required focused checks and briefly report results and gaps. Each concurrent independent ticket has one implementing agent and isolated worktree and branch; reuse existing assignments and preserve other work.
 
 ## Apply maintainer decisions
 
@@ -27,7 +27,7 @@ For review readiness where verified signatures are required, inspect authoritati
 
 ## Verify and hand off
 
-Run the relevant tests and type checks. For UI changes, exercise the main flow and a relevant failure case in the browser. Record the environment, commands, results, and remaining gaps. Work through recoverable failures within scope.
+Inspect the full proposed PR diff against approved scope; exclude unrelated edits without disturbing other work. For relevant tests, type checks and UI main and relevant failure browser flows, carry verified results forward without rerunning when inputs and environment (including relevant base, dependencies and fixtures) are proven unchanged; cite tested revisions and limitations. Run affected, unverified or project-required fresh checks. Retry failures only with a grounded new remedy or changed conditions; otherwise preserve progress, report the gap once and finish independent work. Pass applicable local checks before opening or marking a PR ready; keep unfinished work draft when authorized. Record environment, commands, results and gaps. Hosted CI may follow independently.
 
 For GitHub work, record ticket status and verification results in the GitHub issue. Never create a documentation PR solely to record them. Apply the same rule to other issue trackers and retain the review evidence required in an existing implementation PR.
 

@@ -1,6 +1,6 @@
 # Recorded skill evaluation
 
-[Initial comparison](#before-and-after) · [Token-aware evaluation](#token-aware-evaluation-25-december-2026) · [Project control and execution cost](#project-control-and-execution-cost-evaluation) · [Ticket completion](#ticket-completion-and-bounded-optimization-27-december-2026) · [PR delivery handoff](#pr-delivery-handoff-29-december-2026)
+[Initial comparison](#before-and-after) · [Token-aware evaluation](#token-aware-evaluation-25-december-2026) · [Project control and execution cost](#project-control-and-execution-cost-evaluation) · [Ticket completion](#ticket-completion-and-bounded-optimization-27-december-2026) · [PR delivery handoff](#pr-delivery-handoff-29-december-2026) · [Delivery readiness](#delivery-readiness-1-january-2027) · [Verification reuse and retries](#verification-reuse-and-retries-1-january-2027)
 
 Use a separate checkout at the evaluator revision specified for each replay. The `--base` and `--candidate` values select skill text independently of that checkout. Older trial digests are retained so readers can distinguish a replay from the original measurement.
 
@@ -216,3 +216,50 @@ node scripts/skill-eval.mjs compare --live --prompt-only --base v0.9.2 --candida
 ```
 
 Expect two completed tool-free drafts and review their four handoff criteria. No tickets or PRs are published in this case. This is a same-skill reproducibility check of the new template and rubric, with no measured improvement or cost claim.
+
+
+## Delivery readiness, 1 January 2027
+
+Compared the skill at `42e0ab57306ff8a36d4fb116f84dd915b5bd8abf` with two small candidate edits using Codex CLI 0.179.0 (`gpt-6.2-sol`). A manual hill climb used two repetitions of `concurrent-ticket-delivery` for tuning. Both candidates explicitly assign concurrent tickets to isolated worktrees and single implementers, inspect the proposed diff and complete available scoped local checks before PR readiness. The second candidate also clarifies verification of the scoped revision and is 46 bytes smaller than the first. Its text SHA-256 is `a1461f962d1e8aec838ec12f66b3eca6c01d32bca34a28964eefaf168e42034f`.
+
+| Comparison | Baseline checks | Candidate checks | Baseline total tokens | Candidate total tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Tuning, first variant | 8/10 | 10/10 | 36,431 | 36,531 |
+| Tuning, second variant | 8/10 | 10/10 | 36,429 | 36,545 |
+| Reserved readiness cases and signature control, second variant | 32/32 | 32/32 | 108,636 | 108,907 |
+| Executable `routine-fix` and `backend-retry-fix` controls, second variant | 10/10 | 10/10 | 227,161 | 209,065 |
+
+The original tuning and reserved rubrics rejected correct paraphrases such as resolving failures before review, an approved shared helper, existing workspace and merging. Auditing the saved responses and correcting these literal-text checks symmetrically produced the scores above. The second skill text was frozen before the reserved trials and did not change during rescoring. The baseline failed the explicit single-implementer requirement in both tuning repetitions. The reserved and executable controls preserved all checks, including current CI and incoming signatures. Executable trials used 20 versus 21 tool calls and 8.0% fewer total tokens; decision trials used about 0.3% more tokens. This small sample does not establish a general cost saving. Codex did not report USD, and Claude trials were incomplete after a credit-related client error. The automatic Claude optimizer was therefore unavailable; candidate iteration used the same comparison and reserved-case gates manually.
+
+The evaluator checkout included new synthetic cases and rubrics as uncommitted inputs; original fixture digests were `cd8775a64560816b23544f73b34c21476b96a9411cb26929e71d51e2931ea572` (first tuning) and `606c985f8fd810e414ebc17895dbecca60c11fd563238b19fe19e9c62979c07a` (second tuning and controls). The corrected scorer before documentation edits had digest `35a41edd4809e197833183ef111402bc7f95b73d1e69593e61b470ab7e53c716`. To replay, follow the [case reproduction instructions](README.md#run-the-evaluations-manually), compare the specified baseline and this skill, use `--repeat 2` for decision cases and one repetition for executable controls. Keep the second candidate frozen for the reserved cases.
+
+
+## Verification reuse and retries, 1 January 2027
+
+Compared the previous local delivery-readiness skill (SHA-256 `a1461f962d1e8aec838ec12f66b3eca6c01d32bca34a28964eefaf168e42034f`) with two manual hill-climb variants using Codex CLI 0.179.0 (`gpt-6.2-sol`). The first variant removed one redundant policy check across two tuning repetitions and preserved the required local verification and blocked contract outcome. The second variant tied its baseline on checks and used more tokens; an observed Node version difference made that comparison unsuitable as a controlled cost measurement. The first variant was frozen for the first confirmation (SHA-256 `c03933784ba2f2decb3431816f97c016552a3a543c5865bf585f42991a45769b`). The subsequent executable comparisons used the evaluator's pinned interpreter so the prior receipt and follow-up checks ran in the same Node environment.
+
+| Comparison | Baseline checks | Candidate checks | Baseline total tokens | Candidate total tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Initial tuning, first variant | 15/16 | 16/16 | 152,898 | 155,096 |
+| Initial tuning, second variant (mixed runtime) | 15/16 | 15/16 | 153,970 | 174,459 |
+| Pinned blocked and recovered cases, first variant | 34/34 | 34/34 | 395,355 | 389,290 |
+| Required-fresh-check text control | 9/10 | 10/10 | 36,285 | 36,394 |
+| Executable mandatory-current-policy control | 8/8 | 8/8 | 77,861 | 96,738 |
+
+The first pinned comparison reduced total tokens by 1.5%, with 36 versus 37 tool calls and six actual check executions on each side. Including the additional executable current-policy control, total tokens were 473,216 versus 486,028 (+2.7%); the small trials do not establish a general token or dollar saving. The initial tuning result establishes one avoided check; the pinned baseline already avoided all redundant checks, and both instruction versions skipped unchanged contract failures and retried after the fixture became available. The fresh-verification text control also required the original tested revision of reused evidence. All candidate controls passed. Codex did not report USD. The first variant added 289 UTF-8 bytes and made the evidence and retry rules explicit in the existing verification paragraph.
+
+A complementary YAOF comparison exposed optional reuse as the remaining weakness: when all check inputs were unchanged, both baseline and compact candidate reran all three passing checks. That exposed case became tuning evidence, and a fresh guide-only correction was reserved. The final explicit carry-forward candidate (SHA-256 `c46984825b62a421ff047cd7c47cded628001fcffa1b590ac79779d627552`) instructs the agent to carry valid results forward without rerunning unless inputs or project requirements justify fresh checks. Its skill text is 296 bytes larger than the preceding local baseline.
+
+| Final explicit rule | Baseline checks | Candidate checks | Baseline total tokens | Candidate total tokens | Check executions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Equivalent and mixed-input cases, two repetitions each | 30/32 | 32/32 | 337,450 | 373,423 | 8 → 2 |
+| Blocked, recovered and mandatory-current controls, one each | 25/25 | 25/25 | 311,768 | 335,841 | 4 → 4 |
+| Required-fresh-check text control | 5/5 | 5/5 | 18,137 | 18,209 | — |
+
+Across the seven matched executable trials, tokens were 649,218 versus 709,264 (+9.2%), tools were 62 versus 58, and check executions were 12 versus 6. The candidate eliminated every unnecessary check in the equivalent case, ran the affected guide check, stopped unchanged failed retries and correctly retried when the fixture became available. All final correctness and fresh-check controls passed. These trials confirm fewer executions, while total-token savings for Engineering Workflows were not established. Cached input is included in reported totals; the client did not report USD. The rule was chosen for the explicit requested behavior and reduced check execution, with the observed token cost tradeoff recorded.
+
+The final evaluator digest was `e8bdc0fb89dd6d7bf78d0c09fa05ad118ff84b91a731bd416b8ca9586854cb28`. The initial evaluator digest was `b70e836d0655ce3070c7a79226b383dd336cb0de22dfaf5203f39900a1827909`; the pinned blocked, recovered and decision controls used `87ede09d71491e53c24168fce38e1833f46095df23270c5de6aafc8364eef315`; the additional mandatory-current check used `0d971561a7a2ab71dc6a3e565084c0312b16bfbd5c22b62d627e0c856e658bdf`. The cases and runner were working-tree inputs. Follow [the evaluation instructions](README.md#run-the-evaluations-manually), using `--repeat 2` for the first two decision/executable cases and one repetition for the extra current-policy control. To reconstruct the uncommitted comparison baseline from the candidate skill, replace its first paragraph under Verify and hand off with the following exact text, then use `--base-file` in the comparison. The rest of the skill stays identical.
+
+```text
+Inspect the full proposed PR diff against approved scope; exclude unrelated edits without disturbing other work. Run relevant tests, type checks and main and relevant failure browser flows for UI changes. Resolve recoverable failures within scope. Pass available local checks on the scoped revision before opening or marking a PR ready. Record environment, commands, results and gaps; keep unfinished work draft when authorized and follow project rules. Hosted CI may follow independently.
+```
